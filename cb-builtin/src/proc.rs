@@ -284,14 +284,6 @@ impl Module for CpuModule {
     if let Some(text) = &self.text {
       ctx.draw(text);
 
-      ctx.stroke(
-        &Line::new(
-          Point::new(text.bounds().min_x(), text.bounds().max_y().round() + 4.0),
-          Point::new(text.bounds().max_x(), text.bounds().max_y().round() + 4.0),
-        ),
-        self.spec.primary,
-      );
-
       let min_y = text.bounds().y0 - 5.0;
       let max_y = text.bounds().y1 + 5.0;
 
