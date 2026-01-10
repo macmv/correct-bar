@@ -1,0 +1,85 @@
+use std::sync::{Arc, atomic::AtomicBool};
+
+use cb_bar::Module;
+use cb_core::{Color, Waker};
+use dbus::blocking::stdintf::org_freedesktop_dbus::Properties;
+
+pub struct NetworkManager {
+  pub primary: Color,
+}
+struct NetworkManagerModule {
+  spec: NetworkManager,
+}
+
+impl From<NetworkManager> for Box<dyn cb_bar::Module> {
+  fn from(spec: NetworkManager) -> Self { Box::new(NetworkManagerModule { spec }) }
+}
+
+fn setup(waker: &Arc<Waker>) {
+  static SETUP: AtomicBool = AtomicBool::new(false);
+
+  if !SETUP.swap(true, std::sync::atomic::Ordering::SeqCst) {
+    let waker = waker.clone();
+    std::thread::spawn(move || {
+      use dbus::blocking::{Connection, Proxy};
+
+      let timeout = std::time::Duration::from_secs(5);
+
+      let conn = Connection::new_system().unwrap();
+      let nm = Proxy::new(
+        "org.freedesktop.NetworkManager",
+        "/org/freedesktop/NetworkManager",
+        timeout,
+        &conn,
+      );
+
+      let (devices,): (Vec<dbus::Path>,) =
+        nm.method_call("org.freedesktop.NetworkManager", "GetDevices", ()).unwrap();
+
+      for dev_path in devices {
+        let dev = conn.with_proxy("org.freedesktop.NetworkManager", &dev_path, timeout);
+
+        // DeviceType: 2 == NM_DEVICE_TYPE_WIFI
+        let dev_type: u32 = dev.get("org.freedesktop.NetworkManager.Device", "DeviceType").unwrap();
+        if dev_type != 2 {
+          continue;
+        }
+
+        println!("Wi-Fi device: {}", dev_path);
+
+        // Wireless device: AccessPoints property -> ao
+        let aps: Vec<dbus::Path> =
+          dev.get("org.freedesktop.NetworkManager.Device.Wireless", "AccessPoints").unwrap();
+
+        for ap_path in aps {
+          let ap = conn.with_proxy("org.freedesktop.NetworkManager", ap_path, timeout);
+
+          let ssid: Vec<u8> = ap.get("org.freedesktop.NetworkManager.AccessPoint", "Ssid").unwrap();
+          let strength: u8 =
+            ap.get("org.freedesktop.NetworkManager.AccessPoint", "Strength").unwrap();
+
+          println!("  {:>3}%  {:?}", strength, String::from_utf8_lossy(&ssid));
+        }
+      }
+    })
+    .join()
+    .unwrap();
+  }
+}
+
+impl Module for NetworkManagerModule {
+  fn layout(&mut self, layout: &mut cb_bar::Layout) { setup(layout.waker); }
+  fn render(&self, render: &mut cb_core::Render) {}
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn foo() {
+    let waker = Arc::new(Waker::new());
+    setup(&waker);
+    panic!();
+  }
+}
