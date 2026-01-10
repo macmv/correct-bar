@@ -45,7 +45,7 @@ fn setup(waker: &Arc<Waker>) {
 
       conn
         .add_match(rule, |(new_state,): (u32,), _conn, _msg| {
-          println!("NM StateChanged: new_state={new_state}");
+          println!("state changed: {:?}", NmState::try_from(new_state));
           true
         })
         .unwrap();
@@ -82,6 +82,43 @@ fn setup(waker: &Arc<Waker>) {
     })
     .join()
     .unwrap();
+  }
+}
+
+#[derive(Debug)]
+enum NmState {
+  /// Networking state is unknown.
+  Unknown       = 0,
+  /// Networking is not enabled.
+  Asleep        = 10,
+  /// There is no active network connection.
+  Disconnected  = 20,
+  /// Network connections are being cleaned up.
+  Disconnecting = 30,
+  /// A network connection is being started.
+  Connecting    = 40,
+  /// There is only local IPv4 and/or IPv6 connectivity
+  Local         = 50,
+  /// There is only site-wide IPv4 and/or IPv6 connectivity
+  Site          = 60,
+  /// There is global IPv4 and/or IPv6 Internet connectivity.
+  Global        = 70,
+}
+
+impl TryFrom<u32> for NmState {
+  type Error = ();
+  fn try_from(value: u32) -> Result<Self, Self::Error> {
+    match value {
+      0 => Ok(NmState::Unknown),
+      10 => Ok(NmState::Asleep),
+      20 => Ok(NmState::Disconnected),
+      30 => Ok(NmState::Disconnecting),
+      40 => Ok(NmState::Connecting),
+      50 => Ok(NmState::Local),
+      60 => Ok(NmState::Site),
+      70 => Ok(NmState::Global),
+      _ => Err(()),
+    }
   }
 }
 
