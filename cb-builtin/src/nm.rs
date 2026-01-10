@@ -2,7 +2,9 @@ use std::sync::{Arc, atomic::AtomicBool};
 
 use cb_bar::Module;
 use cb_core::{Color, Waker};
-use dbus::blocking::stdintf::org_freedesktop_dbus::Properties;
+use dbus::{
+  blocking::stdintf::org_freedesktop_dbus::Properties, message::MatchRule, strings::Interface,
+};
 
 pub struct NetworkManager {
   pub primary: Color,
@@ -36,6 +38,18 @@ fn setup(waker: &Arc<Waker>) {
       let (devices,): (Vec<dbus::Path>,) =
         nm.method_call("org.freedesktop.NetworkManager", "GetDevices", ()).unwrap();
 
+      let mut rule = MatchRule::new_signal("org.freedesktop.NetworkManager", "StateChanged");
+      rule.path = Some("/org/freedesktop/NetworkManager".into());
+      rule.sender = Some("org.freedesktop.NetworkManager".into());
+      rule.interface = Some(Interface::from_slice("org.freedesktop.NetworkManager").unwrap());
+
+      conn
+        .add_match(rule, |(new_state,): (u32,), _conn, _msg| {
+          println!("NM StateChanged: new_state={new_state}");
+          true
+        })
+        .unwrap();
+
       for dev_path in devices {
         let dev = conn.with_proxy("org.freedesktop.NetworkManager", &dev_path, timeout);
 
@@ -60,6 +74,10 @@ fn setup(waker: &Arc<Waker>) {
 
           println!("  {:>3}%  {:?}", strength, String::from_utf8_lossy(&ssid));
         }
+      }
+
+      loop {
+        conn.process(timeout).unwrap();
       }
     })
     .join()
