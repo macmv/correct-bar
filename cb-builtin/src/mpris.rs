@@ -6,7 +6,10 @@ use std::{
 use cb_bar::{Module, TextLayout};
 use cb_core::{Color, Waker};
 use dbus::{
-  self, arg::RefArg, blocking::stdintf::org_freedesktop_dbus::Properties, message::MatchRule,
+  self,
+  arg::RefArg,
+  blocking::{Connection, Proxy, stdintf::org_freedesktop_dbus::Properties},
+  message::MatchRule,
 };
 use parking_lot::Mutex;
 
@@ -43,25 +46,13 @@ fn setup(waker: &Arc<Waker>) {
   if !SETUP.swap(true, std::sync::atomic::Ordering::SeqCst) {
     let waker = waker.clone();
     std::thread::spawn(move || {
-      use dbus::blocking::{Connection, Proxy};
-
       let timeout = std::time::Duration::from_secs(5);
 
       // TODO: Add a selector or something?
       let path = "org.mpris.MediaPlayer2.firefox.instance_1_15";
 
       let conn = Connection::new_session().unwrap();
-      let player = Proxy::new(path, "/org/mpris/MediaPlayer2", timeout, &conn);
-
-      let status: String = player.get("org.mpris.MediaPlayer2.Player", "PlaybackStatus").unwrap();
-      let meta: HashMap<String, dbus::arg::Variant<Box<dyn dbus::arg::RefArg>>> =
-        player.get("org.mpris.MediaPlayer2.Player", "Metadata").unwrap();
-
-      {
-        let mut state = STATE.lock();
-        state.playing = status == "Playing";
-        state.song = meta.get("xesam:title").and_then(|v| v.as_str()).map(|v| v.to_owned());
-      }
+      STATE.lock().update_from(path, &conn);
       UPDATERS.lock().mark_dirty();
       waker.wake();
 
@@ -73,18 +64,7 @@ fn setup(waker: &Arc<Waker>) {
 
       conn
         .add_match(rule, move |_: (), conn, _msg| {
-          let player = Proxy::new(path, "/org/mpris/MediaPlayer2", timeout, conn);
-
-          let status: String =
-            player.get("org.mpris.MediaPlayer2.Player", "PlaybackStatus").unwrap();
-          let meta: HashMap<String, dbus::arg::Variant<Box<dyn dbus::arg::RefArg>>> =
-            player.get("org.mpris.MediaPlayer2.Player", "Metadata").unwrap();
-
-          {
-            let mut state = STATE.lock();
-            state.playing = status == "Playing";
-            state.song = meta.get("xesam:title").and_then(|v| v.as_str()).map(|v| v.to_owned());
-          }
+          STATE.lock().update_from(path, conn);
           UPDATERS.lock().mark_dirty();
           waker.wake();
 
@@ -96,6 +76,20 @@ fn setup(waker: &Arc<Waker>) {
         conn.process(timeout).unwrap();
       }
     });
+  }
+}
+
+impl PlayerState {
+  fn update_from(&mut self, path: &str, conn: &Connection) {
+    let player =
+      Proxy::new(path, "/org/mpris/MediaPlayer2", std::time::Duration::from_secs(5), conn);
+
+    let status: String = player.get("org.mpris.MediaPlayer2.Player", "PlaybackStatus").unwrap();
+    let meta: HashMap<String, dbus::arg::Variant<Box<dyn dbus::arg::RefArg>>> =
+      player.get("org.mpris.MediaPlayer2.Player", "Metadata").unwrap();
+
+    self.playing = status == "Playing";
+    self.song = meta.get("xesam:title").and_then(|v| v.as_str()).map(|v| v.to_owned());
   }
 }
 
