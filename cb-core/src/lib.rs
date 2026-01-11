@@ -234,6 +234,10 @@ impl Render<'_> {
     self.scene.stroke(&Stroke::new(2.0), self.transform(), &brush.into().encode(), None, &shape);
   }
 
+  pub fn fill(&mut self, shape: &impl kurbo::Shape, brush: impl Into<Brush>) {
+    self.scene.fill(Fill::NonZero, self.transform(), &brush.into().encode(), None, &shape);
+  }
+
   pub fn draw(&mut self, drawable: &impl Drawable) { drawable.draw(self); }
 
   pub fn draw_button(&mut self, rect: &kurbo::Rect, color: Color) {

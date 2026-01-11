@@ -5,6 +5,7 @@ use cb_core::{Color, Waker};
 use dbus::{
   blocking::stdintf::org_freedesktop_dbus::Properties, message::MatchRule, strings::Interface,
 };
+use kurbo::{Point, Vec2};
 
 pub struct NetworkManager {
   pub primary: Color,
@@ -121,8 +122,28 @@ impl TryFrom<u32> for NmState {
 }
 
 impl Module for NetworkManagerModule {
-  fn layout(&mut self, layout: &mut cb_bar::Layout) { setup(layout.waker); }
-  fn render(&self, render: &mut cb_core::Render) {}
+  fn layout(&mut self, layout: &mut cb_bar::Layout) {
+    setup(layout.waker);
+
+    layout.pad(30.0);
+  }
+  fn render(&self, render: &mut cb_core::Render) {
+    let center = Point::new(15.0, 25.0);
+    render.fill(&kurbo::Circle::new(center + (0.0, -1.0), 2.0), self.spec.primary);
+
+    for radius in [6.0, 10.0] {
+      render.stroke(
+        &kurbo::Arc::new(
+          center,
+          Vec2::splat(radius),
+          -45.0_f64.to_radians(),
+          -90.0_f64.to_radians(),
+          0.0,
+        ),
+        self.spec.primary,
+      );
+    }
+  }
 }
 
 #[cfg(test)]
