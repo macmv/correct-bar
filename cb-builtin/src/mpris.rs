@@ -11,6 +11,7 @@ use dbus::{
   blocking::{Connection, Proxy, stdintf::org_freedesktop_dbus::Properties},
   message::MatchRule,
 };
+use kurbo::{BezPath, Vec2};
 use parking_lot::Mutex;
 
 use crate::{Dirty, UpdateGroup};
@@ -22,13 +23,14 @@ pub struct Player {
 struct PlayerModule {
   spec: Player,
 
-  dirty: Dirty,
-  song:  Option<TextLayout>,
+  dirty:   Dirty,
+  playing: bool,
+  song:    Option<TextLayout>,
 }
 
 impl From<Player> for Box<dyn cb_bar::Module> {
   fn from(spec: Player) -> Self {
-    Box::new(PlayerModule { spec, dirty: UPDATERS.lock().add(), song: None })
+    Box::new(PlayerModule { spec, dirty: UPDATERS.lock().add(), playing: false, song: None })
   }
 }
 
@@ -100,10 +102,11 @@ impl Module for PlayerModule {
     setup(layout.waker);
     self.dirty.clear();
 
-    layout.pad(30.0);
+    layout.pad(55.0);
 
     {
       let state = STATE.lock();
+      self.playing = state.playing;
       if let Some(net) = &state.song {
         if state.playing {
           self.song = Some(layout.layout_text(net, self.spec.primary));
@@ -118,8 +121,56 @@ impl Module for PlayerModule {
     layout.pad(5.0);
   }
   fn render(&self, render: &mut cb_core::Render) {
+    let height = 7.0;
+
+    render.stroke(
+      &simple_round(
+        &(kurbo::Triangle::new((0.0, 0.0), (10.0, height), (10.0, -height)) + Vec2::new(5.0, 16.0)),
+        0.1,
+      ),
+      self.spec.primary,
+    );
+    render.stroke(
+      &simple_round(
+        &(kurbo::Triangle::new((0.0, 0.0), (-10.0, -height), (-10.0, height))
+          + Vec2::new(50.0, 16.0)),
+        0.1,
+      ),
+      self.spec.primary,
+    );
+
+    if self.playing {
+      render
+        .stroke(&kurbo::Line::new((25.0, 16.0 - height), (25.0, 16.0 + height)), self.spec.primary);
+      render
+        .stroke(&kurbo::Line::new((30.0, 16.0 - height), (30.0, 16.0 + height)), self.spec.primary);
+    } else {
+      render.stroke(
+        &simple_round(
+          &(kurbo::Triangle::new((0.0, 0.0), (-10.0, -height), (-10.0, height))
+            + Vec2::new(33.0, 16.0)),
+          0.1,
+        ),
+        self.spec.primary,
+      );
+    }
+
     if let Some(song) = &self.song {
       render.draw(song);
     }
   }
+}
+
+// This is a really dumb way of rounding a triangle, but it's way simpler than
+// rounded caps.
+fn simple_round(triangle: &kurbo::Triangle, roundness: f64) -> BezPath {
+  let mut path = BezPath::new();
+  path.move_to(triangle.b.lerp(triangle.a, roundness));
+  path.quad_to(triangle.b, triangle.b.lerp(triangle.c, roundness));
+  path.line_to(triangle.c.lerp(triangle.b, roundness));
+  path.quad_to(triangle.c, triangle.c.lerp(triangle.a, roundness));
+  path.line_to(triangle.a.lerp(triangle.c, roundness));
+  path.quad_to(triangle.a, triangle.a.lerp(triangle.b, roundness));
+  path.line_to(triangle.b.lerp(triangle.a, roundness));
+  path
 }
