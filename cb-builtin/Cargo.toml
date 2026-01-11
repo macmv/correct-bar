@@ -20,10 +20,11 @@ serde = { version = "1.0.228", features = ["derive"], optional = true }
 dbus = { version = "0.9.10", optional = true }
 
 [features]
-default = ["clock", "proc", "hwmon", "hypr", "pulse", "nm"]
+default = ["clock", "proc", "hwmon", "hypr", "pulse", "nm", "mpris"]
 clock = ["dep:chrono"]
 proc = []
 hwmon = []
 hypr = ["dep:serde", "dep:serde_json"]
 pulse = ["dep:libpulse-sys", "dep:crossbeam-channel"]
 nm = ["dep:dbus"]
+mpris = ["dep:dbus"]

@@ -19,6 +19,7 @@ feature_mod!(hypr, "hypr");
 feature_mod!(proc, "proc");
 feature_mod!(pulse, "pulse");
 feature_mod!(nm, "nm");
+feature_mod!(mpris, "mpris");
 
 struct UpdateGroup {
   dirty: Vec<Weak<AtomicBool>>,
