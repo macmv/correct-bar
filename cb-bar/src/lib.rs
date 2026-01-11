@@ -142,7 +142,7 @@ impl BarLayout {
       }
     }
 
-    let offset = self.size.width - x / 2.0;
+    let offset = self.size.width / 2.0 - x / 2.0;
     for module in &mut self.center_modules {
       module.bounds.x0 += offset;
       module.bounds.x1 += offset;
