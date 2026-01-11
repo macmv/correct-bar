@@ -54,13 +54,22 @@ fn setup(waker: &Arc<Waker>) {
         &conn,
       );
 
-      let (devices,): (Vec<dbus::Path>,) =
-        nm.method_call("org.freedesktop.NetworkManager", "GetDevices", ()).unwrap();
-
       let mut rule = MatchRule::new_signal("org.freedesktop.NetworkManager", "StateChanged");
       rule.path = Some("/org/freedesktop/NetworkManager".into());
       rule.sender = Some("org.freedesktop.NetworkManager".into());
       rule.interface = Some(Interface::from_slice("org.freedesktop.NetworkManager").unwrap());
+
+      let primary_connection: dbus::Path =
+        nm.get("org.freedesktop.NetworkManager", "PrimaryConnection").unwrap();
+
+      let primary = conn.with_proxy("org.freedesktop.NetworkManager", primary_connection, timeout);
+
+      let network: Option<String> =
+        primary.get("org.freedesktop.NetworkManager.Connection.Active", "Id").ok();
+
+      STATE.lock().network = network;
+      UPDATERS.lock().mark_dirty();
+      waker.wake();
 
       conn
         .add_match(rule, move |(new_state,): (u32,), conn, _msg| {
@@ -92,32 +101,6 @@ fn setup(waker: &Arc<Waker>) {
           true
         })
         .unwrap();
-
-      for dev_path in devices {
-        let dev = conn.with_proxy("org.freedesktop.NetworkManager", &dev_path, timeout);
-
-        // DeviceType: 2 == NM_DEVICE_TYPE_WIFI
-        let dev_type: u32 = dev.get("org.freedesktop.NetworkManager.Device", "DeviceType").unwrap();
-        if dev_type != 2 {
-          continue;
-        }
-
-        println!("Wi-Fi device: {}", dev_path);
-
-        // Wireless device: AccessPoints property -> ao
-        let aps: Vec<dbus::Path> =
-          dev.get("org.freedesktop.NetworkManager.Device.Wireless", "AccessPoints").unwrap();
-
-        for ap_path in aps {
-          let ap = conn.with_proxy("org.freedesktop.NetworkManager", ap_path, timeout);
-
-          let ssid: Vec<u8> = ap.get("org.freedesktop.NetworkManager.AccessPoint", "Ssid").unwrap();
-          let strength: u8 =
-            ap.get("org.freedesktop.NetworkManager.AccessPoint", "Strength").unwrap();
-
-          println!("  {:>3}%  {:?}", strength, String::from_utf8_lossy(&ssid));
-        }
-      }
 
       loop {
         conn.process(timeout).unwrap();
