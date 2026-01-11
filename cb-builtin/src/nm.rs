@@ -188,15 +188,3 @@ impl Module for NetworkManagerModule {
     }
   }
 }
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  #[test]
-  fn foo() {
-    let waker = Arc::new(Waker::new());
-    setup(&waker);
-    panic!();
-  }
-}
