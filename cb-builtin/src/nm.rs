@@ -1,21 +1,31 @@
 use std::sync::{Arc, atomic::AtomicBool};
 
-use cb_bar::Module;
+use cb_bar::{Module, TextLayout};
 use cb_core::{Color, Waker};
 use dbus::{
   blocking::stdintf::org_freedesktop_dbus::Properties, message::MatchRule, strings::Interface,
 };
 use kurbo::{Point, Vec2};
+use parking_lot::Mutex;
 
 pub struct NetworkManager {
-  pub primary: Color,
+  pub primary:   Color,
+  pub secondary: Color,
 }
 struct NetworkManagerModule {
   spec: NetworkManager,
+
+  network: Option<TextLayout>,
 }
 
 impl From<NetworkManager> for Box<dyn cb_bar::Module> {
-  fn from(spec: NetworkManager) -> Self { Box::new(NetworkManagerModule { spec }) }
+  fn from(spec: NetworkManager) -> Self { Box::new(NetworkManagerModule { spec, network: None }) }
+}
+
+static STATE: Mutex<NetworkState> = Mutex::new(NetworkState { connectivity: NmState::Unknown });
+
+struct NetworkState {
+  connectivity: NmState,
 }
 
 fn setup(waker: &Arc<Waker>) {
@@ -45,8 +55,11 @@ fn setup(waker: &Arc<Waker>) {
       rule.interface = Some(Interface::from_slice("org.freedesktop.NetworkManager").unwrap());
 
       conn
-        .add_match(rule, |(new_state,): (u32,), _conn, _msg| {
-          println!("state changed: {:?}", NmState::try_from(new_state));
+        .add_match(rule, move |(new_state,): (u32,), _conn, _msg| {
+          if let Ok(state) = NmState::try_from(new_state) {
+            STATE.lock().connectivity = state;
+            waker.wake();
+          }
           true
         })
         .unwrap();
@@ -126,9 +139,12 @@ impl Module for NetworkManagerModule {
     setup(layout.waker);
 
     layout.pad(30.0);
+
+    self.network = Some(layout.layout_text("wifi", self.spec.primary));
+    layout.pad(5.0);
   }
   fn render(&self, render: &mut cb_core::Render) {
-    let center = Point::new(15.0, 25.0);
+    let center = Point::new(15.0, 22.0);
     render.fill(&kurbo::Circle::new(center + (0.0, -1.0), 2.0), self.spec.primary);
 
     for radius in [6.0, 10.0] {
@@ -142,6 +158,10 @@ impl Module for NetworkManagerModule {
         ),
         self.spec.primary,
       );
+    }
+
+    if let Some(net) = &self.network {
+      render.draw(net);
     }
   }
 }
