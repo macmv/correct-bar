@@ -79,9 +79,7 @@ fn setup(waker: &Arc<Waker>) {
       loop {
         conn.process(timeout).unwrap();
       }
-    })
-    .join()
-    .unwrap();
+    });
   }
 }
 
