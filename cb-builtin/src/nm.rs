@@ -8,6 +8,8 @@ use dbus::{
 use kurbo::{Point, Vec2};
 use parking_lot::Mutex;
 
+use crate::{Dirty, UpdateGroup};
+
 pub struct NetworkManager {
   pub primary:   Color,
   pub secondary: Color,
@@ -15,17 +17,23 @@ pub struct NetworkManager {
 struct NetworkManagerModule {
   spec: NetworkManager,
 
+  dirty:   Dirty,
   network: Option<TextLayout>,
 }
 
 impl From<NetworkManager> for Box<dyn cb_bar::Module> {
-  fn from(spec: NetworkManager) -> Self { Box::new(NetworkManagerModule { spec, network: None }) }
+  fn from(spec: NetworkManager) -> Self {
+    Box::new(NetworkManagerModule { spec, dirty: UPDATERS.lock().add(), network: None })
+  }
 }
 
-static STATE: Mutex<NetworkState> = Mutex::new(NetworkState { connectivity: NmState::Unknown });
+static STATE: Mutex<NetworkState> =
+  Mutex::new(NetworkState { connectivity: NmState::Unknown, network: None });
+static UPDATERS: Mutex<UpdateGroup> = Mutex::new(UpdateGroup::new());
 
 struct NetworkState {
   connectivity: NmState,
+  network:      Option<String>,
 }
 
 fn setup(waker: &Arc<Waker>) {
@@ -55,11 +63,32 @@ fn setup(waker: &Arc<Waker>) {
       rule.interface = Some(Interface::from_slice("org.freedesktop.NetworkManager").unwrap());
 
       conn
-        .add_match(rule, move |(new_state,): (u32,), _conn, _msg| {
-          if let Ok(state) = NmState::try_from(new_state) {
-            STATE.lock().connectivity = state;
-            waker.wake();
+        .add_match(rule, move |(new_state,): (u32,), conn, _msg| {
+          let nm = conn.with_proxy(
+            "org.freedesktop.NetworkManager",
+            "/org/freedesktop/NetworkManager",
+            timeout,
+          );
+
+          let primary_connection: dbus::Path =
+            nm.get("org.freedesktop.NetworkManager", "PrimaryConnection").unwrap();
+
+          let primary =
+            conn.with_proxy("org.freedesktop.NetworkManager", primary_connection, timeout);
+
+          let network: Option<String> =
+            primary.get("org.freedesktop.NetworkManager.Connection.Active", "Id").ok();
+
+          {
+            let mut state = STATE.lock();
+            if let Ok(nm_state) = NmState::try_from(new_state) {
+              state.connectivity = nm_state;
+            }
+            state.network = network;
           }
+          UPDATERS.lock().mark_dirty();
+          waker.wake();
+
           true
         })
         .unwrap();
@@ -135,12 +164,23 @@ impl TryFrom<u32> for NmState {
 }
 
 impl Module for NetworkManagerModule {
+  fn updater(&self) -> cb_bar::Updater<'_> { cb_bar::Updater::Atomic(self.dirty.get()) }
+
   fn layout(&mut self, layout: &mut cb_bar::Layout) {
     setup(layout.waker);
+    self.dirty.clear();
 
     layout.pad(30.0);
 
-    self.network = Some(layout.layout_text("wifi", self.spec.primary));
+    {
+      let state = STATE.lock();
+      if let Some(net) = &state.network {
+        self.network = Some(layout.layout_text(net, self.spec.primary));
+      } else {
+        self.network = Some(layout.layout_text("disconnected", self.spec.secondary));
+      }
+    }
+
     layout.pad(5.0);
   }
   fn render(&self, render: &mut cb_core::Render) {
