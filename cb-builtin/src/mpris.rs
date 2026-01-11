@@ -1,9 +1,12 @@
-use std::sync::{Arc, atomic::AtomicBool};
+use std::{
+  collections::HashMap,
+  sync::{Arc, atomic::AtomicBool},
+};
 
 use cb_bar::{Module, TextLayout};
 use cb_core::{Color, Waker};
 use dbus::{
-  blocking::stdintf::org_freedesktop_dbus::Properties, message::MatchRule, strings::Interface,
+  self, arg::RefArg, blocking::stdintf::org_freedesktop_dbus::Properties, message::MatchRule,
 };
 use parking_lot::Mutex;
 
@@ -26,11 +29,12 @@ impl From<Player> for Box<dyn cb_bar::Module> {
   }
 }
 
-static STATE: Mutex<PlayerState> = Mutex::new(PlayerState { song: None });
+static STATE: Mutex<PlayerState> = Mutex::new(PlayerState { playing: false, song: None });
 static UPDATERS: Mutex<UpdateGroup> = Mutex::new(UpdateGroup::new());
 
 struct PlayerState {
-  song: Option<String>,
+  playing: bool,
+  song:    Option<String>,
 }
 
 fn setup(waker: &Arc<Waker>) {
@@ -43,51 +47,43 @@ fn setup(waker: &Arc<Waker>) {
 
       let timeout = std::time::Duration::from_secs(5);
 
-      let conn = Connection::new_system().unwrap();
-      let nm = Proxy::new(
-        "org.freedesktop.NetworkManager",
-        "/org/freedesktop/NetworkManager",
-        timeout,
-        &conn,
-      );
+      // TODO: Add a selector or something?
+      let path = "org.mpris.MediaPlayer2.firefox.instance_1_15";
 
-      let mut rule = MatchRule::new_signal("org.freedesktop.NetworkManager", "StateChanged");
-      rule.path = Some("/org/freedesktop/NetworkManager".into());
-      rule.sender = Some("org.freedesktop.NetworkManager".into());
-      rule.interface = Some(Interface::from_slice("org.freedesktop.NetworkManager").unwrap());
+      let conn = Connection::new_session().unwrap();
+      let player = Proxy::new(path, "/org/mpris/MediaPlayer2", timeout, &conn);
 
-      let primary_connection: dbus::Path =
-        nm.get("org.freedesktop.NetworkManager", "PrimaryConnection").unwrap();
+      let status: String = player.get("org.mpris.MediaPlayer2.Player", "PlaybackStatus").unwrap();
+      let meta: HashMap<String, dbus::arg::Variant<Box<dyn dbus::arg::RefArg>>> =
+        player.get("org.mpris.MediaPlayer2.Player", "Metadata").unwrap();
 
-      let primary = conn.with_proxy("org.freedesktop.NetworkManager", primary_connection, timeout);
-
-      let network: Option<String> =
-        primary.get("org.freedesktop.NetworkManager.Connection.Active", "Id").ok();
-
-      STATE.lock().song = network;
+      {
+        let mut state = STATE.lock();
+        state.playing = status == "Playing";
+        state.song = meta.get("xesam:title").and_then(|v| v.as_str()).map(|v| v.to_owned());
+      }
       UPDATERS.lock().mark_dirty();
       waker.wake();
 
+      let mut rule = MatchRule::new();
+      rule.msg_type = Some(dbus::MessageType::Signal);
+      rule.interface = Some("org.freedesktop.DBus.Properties".into());
+      rule.member = Some("PropertiesChanged".into());
+      rule.path = Some("/org/mpris/MediaPlayer2".into());
+
       conn
-        .add_match(rule, move |(new_state,): (u32,), conn, _msg| {
-          let nm = conn.with_proxy(
-            "org.freedesktop.NetworkManager",
-            "/org/freedesktop/NetworkManager",
-            timeout,
-          );
+        .add_match(rule, move |_: (), conn, _msg| {
+          let player = Proxy::new(path, "/org/mpris/MediaPlayer2", timeout, conn);
 
-          let primary_connection: dbus::Path =
-            nm.get("org.freedesktop.NetworkManager", "PrimaryConnection").unwrap();
-
-          let primary =
-            conn.with_proxy("org.freedesktop.NetworkManager", primary_connection, timeout);
-
-          let song: Option<String> =
-            primary.get("org.freedesktop.NetworkManager.Connection.Active", "Id").ok();
+          let status: String =
+            player.get("org.mpris.MediaPlayer2.Player", "PlaybackStatus").unwrap();
+          let meta: HashMap<String, dbus::arg::Variant<Box<dyn dbus::arg::RefArg>>> =
+            player.get("org.mpris.MediaPlayer2.Player", "Metadata").unwrap();
 
           {
             let mut state = STATE.lock();
-            state.song = song;
+            state.playing = status == "Playing";
+            state.song = meta.get("xesam:title").and_then(|v| v.as_str()).map(|v| v.to_owned());
           }
           UPDATERS.lock().mark_dirty();
           waker.wake();
@@ -115,7 +111,11 @@ impl Module for PlayerModule {
     {
       let state = STATE.lock();
       if let Some(net) = &state.song {
-        self.song = Some(layout.layout_text(net, self.spec.primary));
+        if state.playing {
+          self.song = Some(layout.layout_text(net, self.spec.primary));
+        } else {
+          self.song = Some(layout.layout_text(net, self.spec.secondary));
+        }
       } else {
         self.song = None;
       }
@@ -124,8 +124,8 @@ impl Module for PlayerModule {
     layout.pad(5.0);
   }
   fn render(&self, render: &mut cb_core::Render) {
-    if let Some(net) = &self.song {
-      render.draw(net);
+    if let Some(song) = &self.song {
+      render.draw(song);
     }
   }
 }
