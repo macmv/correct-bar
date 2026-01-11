@@ -1,4 +1,5 @@
 use std::{
+  cell::Cell,
   collections::HashMap,
   sync::{Arc, atomic::AtomicBool},
 };
@@ -23,21 +24,34 @@ pub struct Player {
 struct PlayerModule {
   spec: Player,
 
-  dirty:   Dirty,
+  dirty:        Dirty,
+  render_dirty: Cell<bool>,
+
   playing: bool,
   song:    Option<TextLayout>,
+  hover:   Option<Hover>,
 }
 
 impl From<Player> for Box<dyn cb_bar::Module> {
   fn from(spec: Player) -> Self {
-    Box::new(PlayerModule { spec, dirty: UPDATERS.lock().add(), playing: false, song: None })
+    Box::new(PlayerModule {
+      spec,
+      dirty: UPDATERS.lock().add(),
+      render_dirty: Cell::new(false),
+      playing: false,
+      song: None,
+      hover: None,
+    })
   }
 }
 
-static STATE: Mutex<PlayerState> = Mutex::new(PlayerState { playing: false, song: None });
+static STATE: Mutex<PlayerState> =
+  Mutex::new(PlayerState { path: String::new(), playing: false, song: None });
 static UPDATERS: Mutex<UpdateGroup> = Mutex::new(UpdateGroup::new());
 
 struct PlayerState {
+  path: String,
+
   playing: bool,
   song:    Option<String>,
 }
@@ -51,10 +65,10 @@ fn setup(waker: &Arc<Waker>) {
       let timeout = std::time::Duration::from_secs(5);
 
       // TODO: Add a selector or something?
-      let path = "org.mpris.MediaPlayer2.firefox.instance_1_15";
+      STATE.lock().path = "org.mpris.MediaPlayer2.firefox.instance_1_15".into();
 
       let conn = Connection::new_session().unwrap();
-      STATE.lock().update_from(path, &conn);
+      STATE.lock().update_from(&conn);
       UPDATERS.lock().mark_dirty();
       waker.wake();
 
@@ -66,7 +80,7 @@ fn setup(waker: &Arc<Waker>) {
 
       conn
         .add_match(rule, move |_: (), conn, _msg| {
-          STATE.lock().update_from(path, conn);
+          STATE.lock().update_from(conn);
           UPDATERS.lock().mark_dirty();
           waker.wake();
 
@@ -82,9 +96,28 @@ fn setup(waker: &Arc<Waker>) {
 }
 
 impl PlayerState {
-  fn update_from(&mut self, path: &str, conn: &Connection) {
+  pub fn prev(&self) {
+    let conn = Connection::new_session().unwrap();
     let player =
-      Proxy::new(path, "/org/mpris/MediaPlayer2", std::time::Duration::from_secs(5), conn);
+      Proxy::new(&self.path, "/org/mpris/MediaPlayer2", std::time::Duration::from_secs(5), &conn);
+    let _: () = player.method_call("org.mpris.MediaPlayer2.Player", "Previous", ()).unwrap();
+  }
+  pub fn play_pause(&self) {
+    let conn = Connection::new_session().unwrap();
+    let player =
+      Proxy::new(&self.path, "/org/mpris/MediaPlayer2", std::time::Duration::from_secs(5), &conn);
+    let _: () = player.method_call("org.mpris.MediaPlayer2.Player", "PlayPause", ()).unwrap();
+  }
+  pub fn next(&self) {
+    let conn = Connection::new_session().unwrap();
+    let player =
+      Proxy::new(&self.path, "/org/mpris/MediaPlayer2", std::time::Duration::from_secs(5), &conn);
+    let _: () = player.method_call("org.mpris.MediaPlayer2.Player", "Next", ()).unwrap();
+  }
+
+  fn update_from(&mut self, conn: &Connection) {
+    let player =
+      Proxy::new(&self.path, "/org/mpris/MediaPlayer2", std::time::Duration::from_secs(5), conn);
 
     let status: String = player.get("org.mpris.MediaPlayer2.Player", "PlaybackStatus").unwrap();
     let meta: HashMap<String, dbus::arg::Variant<Box<dyn dbus::arg::RefArg>>> =
@@ -95,8 +128,51 @@ impl PlayerState {
   }
 }
 
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Hover {
+  Prev,
+  PlayPause,
+  Next,
+}
+
 impl Module for PlayerModule {
-  fn updater(&self) -> cb_bar::Updater<'_> { cb_bar::Updater::Atomic(self.dirty.get()) }
+  fn updater(&self) -> cb_bar::Updater<'_> {
+    if self.render_dirty.get() {
+      cb_bar::Updater::Animation
+    } else {
+      cb_bar::Updater::Atomic(self.dirty.get())
+    }
+  }
+
+  fn on_mouse(&mut self, cursor: kurbo::Point) {
+    if cursor.x < 20.0 {
+      self.hover = Some(Hover::Prev);
+    } else if cursor.x < 35.0 {
+      self.hover = Some(Hover::PlayPause);
+    } else if cursor.x < 50.0 {
+      self.hover = Some(Hover::Next);
+    } else {
+      self.hover = None;
+    }
+    self.render_dirty.set(true);
+  }
+
+  fn on_hover(&mut self, hover: bool) {
+    if !hover {
+      self.hover = None;
+      self.render_dirty.set(true);
+    }
+  }
+
+  fn on_click(&mut self, cursor: kurbo::Point) {
+    self.on_mouse(cursor);
+    match self.hover {
+      Some(Hover::Prev) => STATE.lock().prev(),
+      Some(Hover::PlayPause) => STATE.lock().play_pause(),
+      Some(Hover::Next) => STATE.lock().next(),
+      None => {}
+    }
+  }
 
   fn layout(&mut self, layout: &mut cb_bar::Layout) {
     setup(layout.waker);
@@ -121,6 +197,8 @@ impl Module for PlayerModule {
     layout.pad(5.0);
   }
   fn render(&self, render: &mut cb_core::Render) {
+    self.render_dirty.set(false);
+
     let height = 7.0;
 
     render.stroke(
@@ -128,7 +206,7 @@ impl Module for PlayerModule {
         &(kurbo::Triangle::new((0.0, 0.0), (10.0, height), (10.0, -height)) + Vec2::new(5.0, 16.0)),
         0.1,
       ),
-      self.spec.primary,
+      if self.hover == Some(Hover::Prev) { self.spec.secondary } else { self.spec.primary },
     );
     render.stroke(
       &simple_round(
@@ -136,14 +214,18 @@ impl Module for PlayerModule {
           + Vec2::new(50.0, 16.0)),
         0.1,
       ),
-      self.spec.primary,
+      if self.hover == Some(Hover::Next) { self.spec.secondary } else { self.spec.primary },
     );
 
     if self.playing {
-      render
-        .stroke(&kurbo::Line::new((25.0, 16.0 - height), (25.0, 16.0 + height)), self.spec.primary);
-      render
-        .stroke(&kurbo::Line::new((30.0, 16.0 - height), (30.0, 16.0 + height)), self.spec.primary);
+      render.stroke(
+        &kurbo::Line::new((25.0, 16.0 - height), (25.0, 16.0 + height)),
+        if self.hover == Some(Hover::PlayPause) { self.spec.secondary } else { self.spec.primary },
+      );
+      render.stroke(
+        &kurbo::Line::new((30.0, 16.0 - height), (30.0, 16.0 + height)),
+        if self.hover == Some(Hover::PlayPause) { self.spec.secondary } else { self.spec.primary },
+      );
     } else {
       render.stroke(
         &simple_round(
@@ -151,7 +233,7 @@ impl Module for PlayerModule {
             + Vec2::new(33.0, 16.0)),
           0.1,
         ),
-        self.spec.primary,
+        if self.hover == Some(Hover::PlayPause) { self.spec.secondary } else { self.spec.primary },
       );
     }
 
