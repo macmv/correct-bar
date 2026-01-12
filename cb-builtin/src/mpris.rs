@@ -66,14 +66,6 @@ fn setup(waker: &Arc<Waker>) {
 
       let conn = Connection::new_session().unwrap();
 
-      let (names,): (Vec<String>,) = conn
-        .with_proxy("org.freedesktop.DBus", "/org/freedesktop/DBus", timeout)
-        .method_call("org.freedesktop.DBus", "ListNames", ())
-        .unwrap();
-
-      let path = names.into_iter().find(|n| n.starts_with("org.mpris.MediaPlayer2")).unwrap();
-      STATE.lock().path = path;
-
       STATE.lock().update_from(&conn);
       UPDATERS.lock().mark_dirty();
       waker.wake();
@@ -122,10 +114,29 @@ impl PlayerState {
   }
 
   fn update_from(&mut self, conn: &Connection) {
-    let player =
-      Proxy::new(&self.path, "/org/mpris/MediaPlayer2", std::time::Duration::from_secs(5), conn);
+    let timeout = std::time::Duration::from_secs(5);
 
-    let status: String = player.get("org.mpris.MediaPlayer2.Player", "PlaybackStatus").unwrap();
+    if self.path.is_empty() {
+      let (names,): (Vec<String>,) = conn
+        .with_proxy("org.freedesktop.DBus", "/org/freedesktop/DBus", timeout)
+        .method_call("org.freedesktop.DBus", "ListNames", ())
+        .unwrap();
+
+      let Some(path) = names.into_iter().find(|n| n.starts_with("org.mpris.MediaPlayer2")) else {
+        return;
+      };
+      self.path = path;
+    }
+
+    let player = Proxy::new(&self.path, "/org/mpris/MediaPlayer2", timeout, conn);
+
+    let Some(status): Option<String> =
+      player.get("org.mpris.MediaPlayer2.Player", "PlaybackStatus").ok()
+    else {
+      eprintln!("unable to get playback status, resetting active player");
+      self.path.clear();
+      return;
+    };
     let meta: HashMap<String, dbus::arg::Variant<Box<dyn dbus::arg::RefArg>>> =
       player.get("org.mpris.MediaPlayer2.Player", "Metadata").unwrap();
 
