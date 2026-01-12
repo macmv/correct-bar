@@ -8,7 +8,9 @@ fn main() {
       left_modules:   vec![
         cb_builtin::Hypr { primary: oklch(0.7, 0.2, 310.0), secondary: GRAY }.into()
       ],
-      center_modules: vec![],
+      center_modules: vec![
+        cb_builtin::Player { primary: oklch(1.0, 0.0, 0.0), secondary: GRAY }.into()
+      ],
       right_modules:  vec![
         cb_builtin::NetworkManager { primary: oklch(0.7, 0.18, 220.0), secondary: GRAY }.into(),
         cb_builtin::Pulse { primary: oklch(0.7, 0.2, 310.0), secondary: GRAY }.into(),
