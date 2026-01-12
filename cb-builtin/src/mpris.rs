@@ -125,6 +125,7 @@ impl PlayerState {
       let Some(path) = names.into_iter().find(|n| n.starts_with("org.mpris.MediaPlayer2")) else {
         return;
       };
+      eprintln!("connected to media player at {path}");
       self.path = path;
     }
 
