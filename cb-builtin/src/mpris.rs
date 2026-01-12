@@ -64,10 +64,16 @@ fn setup(waker: &Arc<Waker>) {
     std::thread::spawn(move || {
       let timeout = std::time::Duration::from_secs(5);
 
-      // TODO: Add a selector or something?
-      STATE.lock().path = "org.mpris.MediaPlayer2.firefox.instance_1_15".into();
-
       let conn = Connection::new_session().unwrap();
+
+      let (names,): (Vec<String>,) = conn
+        .with_proxy("org.freedesktop.DBus", "/org/freedesktop/DBus", timeout)
+        .method_call("org.freedesktop.DBus", "ListNames", ())
+        .unwrap();
+
+      let path = names.into_iter().find(|n| n.starts_with("org.mpris.MediaPlayer2")).unwrap();
+      STATE.lock().path = path;
+
       STATE.lock().update_from(&conn);
       UPDATERS.lock().mark_dirty();
       waker.wake();
