@@ -7,8 +7,8 @@ edition = "2024"
 cb-core = { path = "../cb-core" }
 cb-bar = { path = "../cb-bar" }
 
-kurbo = "0.12"
-peniko = "0.5"
+kurbo.workspace = true
+peniko.workspace = true
 
 parking_lot = "0.12.5"
 

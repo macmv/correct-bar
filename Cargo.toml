@@ -12,8 +12,8 @@ cb-core = { path = "cb-core" }
 cb-bar = { path = "cb-bar" }
 cb-builtin = { path = "cb-builtin" }
 
-wgpu = "26.0.1"
-peniko = "0.5"
+wgpu.workspace = true
+peniko.workspace = true
 fern = "0.7.1"
 log = "0.4.29"
 chrono = { version = "0.4.43", default-features = false, features = ["clock"] }
@@ -26,3 +26,10 @@ members = [
   "cb-bar",
   "cb-builtin",
 ]
+
+[workspace.dependencies]
+kurbo = "0.12"
+parley = "0.7.0"
+peniko = "0.5"
+vello = "0.6.0"
+wgpu = "26.0.1"
