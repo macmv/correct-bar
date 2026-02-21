@@ -14,6 +14,9 @@ cb-builtin = { path = "cb-builtin" }
 
 wgpu = "26.0.1"
 peniko = "0.5"
+fern = "0.7.1"
+log = "0.4.29"
+chrono = { version = "0.4.43", default-features = false, features = ["clock"] }
 
 [workspace]
 members = [
