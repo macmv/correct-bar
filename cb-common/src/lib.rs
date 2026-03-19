@@ -165,9 +165,9 @@ impl<A: App> Gpu<A> {
 
   pub fn render(&mut self) {
     for (&id, bar) in &mut self.bars {
-      if self.app.dirty(id) {
-        let output = bar.surface.get_current_texture().unwrap();
-
+      if self.app.dirty(id)
+        && let Ok(output) = bar.surface.get_current_texture()
+      {
         self.app.draw(id, &self.device, &self.queue, &output.texture);
         output.present();
       }
