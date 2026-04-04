@@ -1,6 +1,6 @@
 use std::{collections::HashMap, os::fd::AsRawFd, ptr::NonNull};
 
-use cb_common::{BarId, Gpu};
+use cb_common::{Gpu, WindowId};
 use wayland_client::{
   Connection, Dispatch, Proxy, QueueHandle,
   protocol::{
@@ -25,7 +25,7 @@ struct AppData<A> {
   gpu: Gpu<A>,
 
   display:  Option<wl_display::WlDisplay>,
-  monitors: HashMap<BarId, Monitor>,
+  monitors: HashMap<WindowId, Monitor>,
 
   compositor:       Option<wl_compositor::WlCompositor>,
   seat:             Option<wl_seat::WlSeat>,
@@ -142,12 +142,12 @@ impl<A> Dispatch<wl_compositor::WlCompositor, ()> for AppData<A> {
   }
 }
 
-impl<A: cb_common::App> Dispatch<wl_surface::WlSurface, BarId> for AppData<A> {
+impl<A: cb_common::App> Dispatch<wl_surface::WlSurface, WindowId> for AppData<A> {
   fn event(
     state: &mut Self,
     surface: &wl_surface::WlSurface,
     event: wl_surface::Event,
-    id: &BarId,
+    id: &WindowId,
     _: &Connection,
     _: &QueueHandle<Self>,
   ) {
@@ -229,12 +229,14 @@ impl<A> Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for AppData<A> {
   }
 }
 
-impl<A: cb_common::App> Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, BarId> for AppData<A> {
+impl<A: cb_common::App> Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, WindowId>
+  for AppData<A>
+{
   fn event(
     state: &mut Self,
     _shell: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
     event: zwlr_layer_surface_v1::Event,
-    id: &BarId,
+    id: &WindowId,
     _: &Connection,
     _: &QueueHandle<Self>,
   ) {
@@ -274,12 +276,12 @@ impl<A: cb_common::App> Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, BarI
   }
 }
 
-impl<A: cb_common::App> Dispatch<wl_callback::WlCallback, BarId> for AppData<A> {
+impl<A: cb_common::App> Dispatch<wl_callback::WlCallback, WindowId> for AppData<A> {
   fn event(
     state: &mut Self,
     _: &wl_callback::WlCallback,
     _: wl_callback::Event,
-    id: &BarId,
+    id: &WindowId,
     _: &Connection,
     _: &QueueHandle<Self>,
   ) {
@@ -325,14 +327,14 @@ impl<A> Dispatch<wp_viewporter::WpViewporter, ()> for AppData<A> {
   }
 }
 
-impl<A: cb_common::App> Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, BarId>
+impl<A: cb_common::App> Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, WindowId>
   for AppData<A>
 {
   fn event(
     state: &mut Self,
     _: &wp_fractional_scale_v1::WpFractionalScaleV1,
     event: wp_fractional_scale_v1::Event,
-    id: &BarId,
+    id: &WindowId,
     _: &Connection,
     _: &QueueHandle<Self>,
   ) {
@@ -415,7 +417,7 @@ impl<A: cb_common::App> Dispatch<wl_pointer::WlPointer, ()> for AppData<A> {
 }
 
 impl<A: cb_common::App> AppData<A> {
-  fn pointer_bar(&mut self) -> Option<BarId> {
+  fn pointer_bar(&mut self) -> Option<WindowId> {
     let surface = self.pointer_surface.as_ref()?;
 
     for (id, m) in &self.monitors {
@@ -439,7 +441,7 @@ impl<A: cb_common::App + 'static> Dispatch<wl_registry::WlRegistry, ()> for AppD
   ) {
     if let wl_registry::Event::Global { name, interface, version } = event {
       if interface == wl_output::WlOutput::interface().name {
-        let id = BarId::new(name);
+        let id = WindowId::new(name);
 
         state.monitors.insert(
           id,

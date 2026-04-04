@@ -7,7 +7,7 @@ use std::{
   },
 };
 
-use cb_core::{BarId, Render, RenderStore, Waker};
+use cb_core::{Render, RenderStore, Waker, WindowId};
 use kurbo::{Point, Rect, Size};
 
 mod animation;
@@ -74,7 +74,7 @@ pub struct Config {
 
 struct App {
   config: Config,
-  bars:   HashMap<BarId, BarLayout>,
+  bars:   HashMap<WindowId, BarLayout>,
 
   render: cb_core::RenderStore,
   waker:  Arc<cb_core::Waker>,
@@ -304,9 +304,9 @@ impl cb_core::App for App {
 
   fn waker(&self) -> Option<Arc<Waker>> { Some(self.waker.clone()) }
 
-  fn create_bar(
+  fn create_window(
     &mut self,
-    id: BarId,
+    id: WindowId,
     device: &cb_core::wgpu::Device,
     format: cb_core::wgpu::TextureFormat,
     scale: f64,
@@ -321,21 +321,21 @@ impl cb_core::App for App {
     self.render.create_bar(id, device, format, scale, width, height);
   }
 
-  fn dirty(&self, id: BarId) -> bool { self.bars.get(&id).unwrap().render_dirty() }
+  fn dirty(&self, id: WindowId) -> bool { self.bars.get(&id).unwrap().render_dirty() }
 
-  fn move_mouse(&mut self, id: BarId, pos: Option<(f64, f64)>) {
+  fn move_mouse(&mut self, id: WindowId, pos: Option<(f64, f64)>) {
     self.bars.get_mut(&id).unwrap().move_mouse(pos);
 
     self.render.move_mouse(id, pos);
   }
 
-  fn click_mouse(&mut self, id: BarId, pos: (f64, f64)) {
+  fn click_mouse(&mut self, id: WindowId, pos: (f64, f64)) {
     self.bars.get_mut(&id).unwrap().click_mouse(pos);
   }
 
   fn draw(
     &mut self,
-    id: BarId,
+    id: WindowId,
     device: &cb_core::wgpu::Device,
     queue: &cb_core::wgpu::Queue,
     output: &cb_core::wgpu::Texture,
@@ -353,7 +353,7 @@ impl cb_core::App for App {
 
   fn set_size(
     &mut self,
-    id: BarId,
+    id: WindowId,
     device: &cb_core::wgpu::Device,
     factor: f64,
     width: u32,

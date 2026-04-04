@@ -10,7 +10,7 @@ pub struct Gpu<A> {
   device:   wgpu::Device,
   queue:    wgpu::Queue,
 
-  bars: HashMap<BarId, Bar>,
+  windows: HashMap<WindowId, Window>,
 
   app:    A,
   cursor: Option<(f64, f64)>,
@@ -57,34 +57,40 @@ pub trait App {
 
   fn new(config: Self::Config, device: &wgpu::Device) -> Self;
   fn waker(&self) -> Option<Arc<Waker>>;
-  fn create_bar(
+  fn create_window(
     &mut self,
-    id: BarId,
+    id: WindowId,
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     scale: f64,
     width: u32,
     height: u32,
   );
-  fn set_size(&mut self, id: BarId, device: &wgpu::Device, factor: f64, width: u32, height: u32);
-  fn dirty(&self, id: BarId) -> bool;
-  fn move_mouse(&mut self, id: BarId, pos: Option<(f64, f64)>);
-  fn click_mouse(&mut self, id: BarId, pos: (f64, f64));
-  fn draw(&mut self, id: BarId, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::Texture);
+  fn set_size(&mut self, id: WindowId, device: &wgpu::Device, factor: f64, width: u32, height: u32);
+  fn dirty(&self, id: WindowId) -> bool;
+  fn move_mouse(&mut self, id: WindowId, pos: Option<(f64, f64)>);
+  fn click_mouse(&mut self, id: WindowId, pos: (f64, f64));
+  fn draw(
+    &mut self,
+    id: WindowId,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    output: &wgpu::Texture,
+  );
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
-pub struct BarId(u32);
+pub struct WindowId(u32);
 
-pub struct Bar {
+pub struct Window {
   surface:        wgpu::Surface<'static>,
   surface_config: wgpu::SurfaceConfiguration,
 
   pub scale: f64,
 }
 
-impl BarId {
-  pub fn new(id: u32) -> Self { BarId(id) }
+impl WindowId {
+  pub fn new(id: u32) -> Self { WindowId(id) }
 }
 
 impl<A: App> Gpu<A> {
@@ -103,16 +109,16 @@ impl<A: App> Gpu<A> {
     let app = A::new(config, &device);
     let waker = app.waker();
 
-    Gpu { instance, adapter, device, queue, bars: HashMap::new(), app, cursor: None, waker }
+    Gpu { instance, adapter, device, queue, windows: HashMap::new(), app, cursor: None, waker }
   }
 
   pub fn instance(&self) -> &wgpu::Instance { &self.instance }
-  pub fn bar(&self, id: BarId) -> Option<&Bar> { self.bars.get(&id) }
-  pub fn bar_mut(&mut self, id: BarId) -> Option<&mut Bar> { self.bars.get_mut(&id) }
+  pub fn bar(&self, id: WindowId) -> Option<&Window> { self.windows.get(&id) }
+  pub fn bar_mut(&mut self, id: WindowId) -> Option<&mut Window> { self.windows.get_mut(&id) }
 
   pub fn add_surface(
     &mut self,
-    id: BarId,
+    id: WindowId,
     surface: wgpu::Surface<'static>,
     scale: f64,
     width: u32,
@@ -147,24 +153,24 @@ impl<A: App> Gpu<A> {
 
     surface.configure(&self.device, &config);
 
-    self.bars.insert(id, Bar { surface, surface_config: config, scale });
-    self.app.create_bar(id, &self.device, surface_format, scale, width, height);
+    self.windows.insert(id, Window { surface, surface_config: config, scale });
+    self.app.create_window(id, &self.device, surface_format, scale, width, height);
   }
 
-  pub fn move_mouse(&mut self, id: BarId, pos: Option<(f64, f64)>) {
+  pub fn move_mouse(&mut self, id: WindowId, pos: Option<(f64, f64)>) {
     self.cursor = pos;
     self.app.move_mouse(id, pos);
   }
-  pub fn click_mouse(&mut self, id: BarId) {
+  pub fn click_mouse(&mut self, id: WindowId) {
     if let Some(pos) = self.cursor {
       self.app.click_mouse(id, pos);
     }
   }
 
-  pub fn needs_render(&self) -> bool { self.bars.keys().any(|id| self.app.dirty(*id)) }
+  pub fn needs_render(&self) -> bool { self.windows.keys().any(|id| self.app.dirty(*id)) }
 
   pub fn render(&mut self) {
-    for (&id, bar) in &mut self.bars {
+    for (&id, bar) in &mut self.windows {
       if self.app.dirty(id)
         && let Ok(output) = bar.surface.get_current_texture()
       {
@@ -174,15 +180,15 @@ impl<A: App> Gpu<A> {
     }
   }
 
-  pub fn render_bar(&mut self, id: BarId) {
-    let output = self.bars.get(&id).unwrap().surface.get_current_texture().unwrap();
+  pub fn render_bar(&mut self, id: WindowId) {
+    let output = self.windows.get(&id).unwrap().surface.get_current_texture().unwrap();
 
     self.app.draw(id, &self.device, &self.queue, &output.texture);
     output.present();
   }
 
-  pub fn set_size(&mut self, id: BarId, scale: f64, width: u32, height: u32) {
-    let Some(bar) = self.bars.get_mut(&id) else { return };
+  pub fn set_size(&mut self, id: WindowId, scale: f64, width: u32, height: u32) {
+    let Some(bar) = self.windows.get_mut(&id) else { return };
 
     bar.surface_config.width = (width as f64 * scale) as u32;
     bar.surface_config.height = (height as f64 * scale) as u32;

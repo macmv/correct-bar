@@ -10,7 +10,7 @@ use vello::{RenderParams, Scene};
 
 use crate::{blitter::TextureBlitterConvert, quad::Quad};
 
-pub use cb_common::{App, BarId, Waker};
+pub use cb_common::{App, Waker, WindowId};
 pub use wgpu;
 
 mod blitter;
@@ -28,7 +28,7 @@ pub struct RenderStore {
 
   render: vello::Renderer,
 
-  bars: HashMap<BarId, Bar>,
+  bars: HashMap<WindowId, Bar>,
 }
 
 struct Bar {
@@ -41,7 +41,7 @@ struct Bar {
 }
 
 pub struct Render<'a> {
-  bar:    BarId,
+  bar:    WindowId,
   scale:  f64,
   cursor: Option<Point>,
 
@@ -64,7 +64,7 @@ impl RenderStore {
 
   pub fn create_bar(
     &mut self,
-    id: BarId,
+    id: WindowId,
     device: &wgpu::Device,
     surface_format: wgpu::TextureFormat,
     scale: f64,
@@ -89,7 +89,7 @@ impl RenderStore {
     self.bars.insert(id, Bar { scale, texture, texture_view, blitter, cursor: None });
   }
 
-  pub fn for_bar(&mut self, id: BarId) -> Option<Render<'_>> {
+  pub fn for_bar(&mut self, id: WindowId) -> Option<Render<'_>> {
     if let Some(bar) = self.bars.get(&id) {
       Some(Render {
         bar:        id,
@@ -105,13 +105,13 @@ impl RenderStore {
     }
   }
 
-  pub fn move_mouse(&mut self, id: BarId, pos: Option<(f64, f64)>) {
+  pub fn move_mouse(&mut self, id: WindowId, pos: Option<(f64, f64)>) {
     self.bars.get_mut(&id).unwrap().cursor = pos.map(|(x, y)| Point::new(x as f64, y as f64));
   }
 
   pub fn set_size(
     &mut self,
-    id: BarId,
+    id: WindowId,
     device: &wgpu::Device,
     scale: f64,
     width: u32,
