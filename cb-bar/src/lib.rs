@@ -51,6 +51,10 @@ struct ModuleKey {
   index: usize,
 }
 
+enum Window {
+  Bar(BarLayout),
+}
+
 struct BarLayout {
   size:        Size,
   scale:       f64,
@@ -73,8 +77,8 @@ pub struct Config {
 }
 
 struct App {
-  config: Config,
-  bars:   HashMap<WindowId, BarLayout>,
+  config:  Config,
+  windows: HashMap<WindowId, Window>,
 
   render: cb_core::RenderStore,
   waker:  Arc<cb_core::Waker>,
@@ -296,7 +300,7 @@ impl cb_core::App for App {
   fn new(config: Config, device: &wgpu::Device) -> Self {
     App {
       config,
-      bars: HashMap::new(),
+      windows: HashMap::new(),
       render: cb_core::RenderStore::new(device),
       waker: Arc::new(Waker::new()),
     }
@@ -316,21 +320,21 @@ impl cb_core::App for App {
     let mut layout = (self.config.make_bar)()
       .into_layout(Size::new(f64::from(width), f64::from(height)), f64::from(scale));
     layout.layout(&mut self.render, &self.waker);
-    self.bars.insert(id, layout);
+    self.windows.insert(id, Window::Bar(layout));
 
     self.render.create_bar(id, device, format, scale, width, height);
   }
 
-  fn dirty(&self, id: WindowId) -> bool { self.bars.get(&id).unwrap().render_dirty() }
+  fn dirty(&self, id: WindowId) -> bool { self.windows.get(&id).unwrap().render_dirty() }
 
   fn move_mouse(&mut self, id: WindowId, pos: Option<(f64, f64)>) {
-    self.bars.get_mut(&id).unwrap().move_mouse(pos);
+    self.windows.get_mut(&id).unwrap().move_mouse(pos);
 
     self.render.move_mouse(id, pos);
   }
 
   fn click_mouse(&mut self, id: WindowId, pos: (f64, f64)) {
-    self.bars.get_mut(&id).unwrap().click_mouse(pos);
+    self.windows.get_mut(&id).unwrap().click_mouse(pos);
   }
 
   fn draw(
@@ -340,12 +344,12 @@ impl cb_core::App for App {
     queue: &wgpu::Queue,
     output: &wgpu::Texture,
   ) {
-    if self.bars.get(&id).unwrap().layout_dirty() {
-      self.bars.get_mut(&id).unwrap().layout(&mut self.render, &self.waker);
+    if self.windows.get(&id).unwrap().layout_dirty() {
+      self.windows.get_mut(&id).unwrap().layout(&mut self.render, &self.waker);
     }
 
     if let Some(mut render) = self.render.for_bar(id) {
-      self.bars.get_mut(&id).unwrap().draw(&mut render);
+      self.windows.get_mut(&id).unwrap().draw(&mut render);
 
       render.render(device, queue, output);
     }
@@ -360,10 +364,54 @@ impl cb_core::App for App {
     height: u32,
   ) {
     self.render.set_size(id, device, factor, width, height);
-    let bar = self.bars.get_mut(&id).unwrap();
-    bar.size = Size::new(f64::from(width), f64::from(height));
-    bar.scale = factor;
-    bar.force_dirty = true;
-    bar.layout(&mut self.render, &self.waker);
+    let window = self.windows.get_mut(&id).unwrap();
+    window.set_size(factor, width, height);
+    window.layout(&mut self.render, &self.waker);
+  }
+}
+
+impl Window {
+  fn layout_dirty(&self) -> bool {
+    match self {
+      Window::Bar(b) => b.layout_dirty(),
+    }
+  }
+  fn render_dirty(&self) -> bool {
+    match self {
+      Window::Bar(b) => b.render_dirty(),
+    }
+  }
+
+  fn layout(&mut self, render: &mut RenderStore, waker: &Arc<Waker>) {
+    match self {
+      Window::Bar(b) => b.layout(render, waker),
+    }
+  }
+
+  fn draw(&mut self, render: &mut Render) {
+    match self {
+      Window::Bar(b) => b.draw(render),
+    }
+  }
+
+  fn click_mouse(&mut self, pos: (f64, f64)) {
+    match self {
+      Window::Bar(b) => b.click_mouse(pos),
+    }
+  }
+  fn move_mouse(&mut self, pos: Option<(f64, f64)>) {
+    match self {
+      Window::Bar(b) => b.move_mouse(pos),
+    }
+  }
+
+  fn set_size(&mut self, factor: f64, width: u32, height: u32) {
+    match self {
+      Window::Bar(b) => {
+        b.size = Size::new(f64::from(width), f64::from(height));
+        b.scale = factor;
+        b.force_dirty = true;
+      }
+    }
   }
 }
