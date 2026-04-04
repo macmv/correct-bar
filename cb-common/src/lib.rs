@@ -57,7 +57,7 @@ pub trait App {
 
   fn new(config: Self::Config, device: &wgpu::Device) -> Self;
   fn waker(&self) -> Option<Arc<Waker>>;
-  fn create_window(
+  fn create_bar(
     &mut self,
     id: WindowId,
     device: &wgpu::Device,
@@ -91,6 +91,7 @@ pub struct Window {
 
 impl WindowId {
   pub fn new(id: u32) -> Self { WindowId(id) }
+  pub fn as_u32(&self) -> u32 { self.0 }
 }
 
 impl<A: App> Gpu<A> {
@@ -116,7 +117,7 @@ impl<A: App> Gpu<A> {
   pub fn bar(&self, id: WindowId) -> Option<&Window> { self.windows.get(&id) }
   pub fn bar_mut(&mut self, id: WindowId) -> Option<&mut Window> { self.windows.get_mut(&id) }
 
-  pub fn add_surface(
+  pub fn add_bar(
     &mut self,
     id: WindowId,
     surface: wgpu::Surface<'static>,
@@ -150,7 +151,7 @@ impl<A: App> Gpu<A> {
     surface.configure(&self.device, &config);
 
     self.windows.insert(id, Window { surface, surface_config: config, scale });
-    self.app.create_window(id, &self.device, surface_format, scale, width, height);
+    self.app.create_bar(id, &self.device, surface_format, scale, width, height);
   }
 
   pub fn move_mouse(&mut self, id: WindowId, pos: Option<(f64, f64)>) {

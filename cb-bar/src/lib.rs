@@ -308,7 +308,7 @@ impl cb_core::App for App {
 
   fn waker(&self) -> Option<Arc<Waker>> { Some(self.waker.clone()) }
 
-  fn create_window(
+  fn create_bar(
     &mut self,
     id: WindowId,
     device: &wgpu::Device,

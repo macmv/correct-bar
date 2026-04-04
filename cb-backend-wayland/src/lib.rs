@@ -25,7 +25,10 @@ struct AppData<A> {
   gpu: Gpu<A>,
 
   display:  Option<wl_display::WlDisplay>,
-  monitors: HashMap<WindowId, Monitor>,
+  monitors: HashMap<MonitorId, Monitor>,
+  windows:  HashMap<WindowId, Window>,
+
+  next_window_id: WindowId,
 
   compositor:       Option<wl_compositor::WlCompositor>,
   seat:             Option<wl_seat::WlSeat>,
@@ -36,15 +39,22 @@ struct AppData<A> {
   pointer_surface: Option<wl_surface::WlSurface>,
 }
 
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub struct MonitorId(u32);
+
 #[derive(Debug)]
 struct Monitor {
   output: wl_output::WlOutput,
 
-  surface:       Option<wl_surface::WlSurface>,
-  viewport:      Option<wp_viewport::WpViewport>,
+  bar:           WindowId,
   layer_surface: Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1>,
+}
 
-  // width/height from zwlr layer surface (ie, logical size).
+struct Window {
+  surface:  Option<wl_surface::WlSurface>,
+  viewport: Option<wp_viewport::WpViewport>,
+
+  // Logical size.
   width:  u32,
   height: u32,
 }
@@ -55,19 +65,22 @@ impl<A: cb_common::App + 'static> AppData<A> {
       && let Some(compositor) = &self.compositor
       && let Some(viewporter) = &self.viewporter
     {
-      for (id, monitor) in &mut self.monitors {
-        if monitor.surface.is_none() {
-          monitor.surface = Some(compositor.create_surface(qh, *id));
-          monitor.viewport =
-            Some(viewporter.get_viewport(&monitor.surface.as_ref().unwrap(), qh, ()));
+      for (id, window) in &mut self.windows {
+        if window.surface.is_none() {
+          window.surface = Some(compositor.create_surface(qh, *id));
+          window.viewport =
+            Some(viewporter.get_viewport(&window.surface.as_ref().unwrap(), qh, ()));
 
           if let Some(scale) = &self.fractional_scale {
-            scale.get_fractional_scale(monitor.surface.as_ref().unwrap(), qh, *id);
+            scale.get_fractional_scale(window.surface.as_ref().unwrap(), qh, *id);
           }
         }
+      }
 
+      for (id, monitor) in &mut self.monitors {
         if monitor.layer_surface.is_none() {
-          let surface = monitor.surface.as_ref().unwrap();
+          let window = self.windows.get(&monitor.bar).unwrap();
+          let surface = window.surface.as_ref().unwrap();
 
           let layer_surface = shell.get_layer_surface(
             surface,
@@ -158,12 +171,12 @@ impl<A: cb_common::App> Dispatch<wl_surface::WlSurface, WindowId> for AppData<A>
 
     match event {
       wl_surface::Event::PreferredBufferScale { factor } => {
-        let Some(monitor) = state.monitors.get_mut(id) else { return };
+        let Some(window) = state.windows.get_mut(id) else { return };
 
         let bar = state.gpu.bar_mut(*id).unwrap();
         if bar.scale != factor as f64 {
           bar.scale = factor as f64;
-          state.gpu.set_size(*id, factor as f64, monitor.width, monitor.height);
+          state.gpu.set_size(*id, factor as f64, window.width, window.height);
 
           surface.set_buffer_scale(factor);
           surface.commit();
@@ -229,14 +242,14 @@ impl<A> Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for AppData<A> {
   }
 }
 
-impl<A: cb_common::App> Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, WindowId>
+impl<A: cb_common::App> Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, MonitorId>
   for AppData<A>
 {
   fn event(
     state: &mut Self,
     _shell: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
     event: zwlr_layer_surface_v1::Event,
-    id: &WindowId,
+    id: &MonitorId,
     _: &Connection,
     _: &QueueHandle<Self>,
   ) {
@@ -244,15 +257,16 @@ impl<A: cb_common::App> Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, Wind
       zwlr_layer_surface_v1::Event::Configure { serial, width, height } => {
         if let Some(monitor) = state.monitors.get_mut(id) {
           monitor.layer_surface.as_ref().unwrap().ack_configure(serial);
-          monitor.width = width;
-          monitor.height = height;
+          let window = state.windows.get_mut(&monitor.bar).unwrap();
+          window.width = width;
+          window.height = height;
 
           unsafe {
             let raw_display = RawDisplayHandle::Wayland(WaylandDisplayHandle::new(
               NonNull::new_unchecked(state.display.as_mut().unwrap().id().as_ptr() as *mut _),
             ));
             let raw_window = RawWindowHandle::Wayland(WaylandWindowHandle::new(
-              NonNull::new_unchecked(monitor.surface.as_mut().unwrap().id().as_ptr() as *mut _),
+              NonNull::new_unchecked(window.surface.as_mut().unwrap().id().as_ptr() as *mut _),
             ));
 
             let surface = state
@@ -263,8 +277,8 @@ impl<A: cb_common::App> Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, Wind
                 raw_window_handle:  raw_window,
               })
               .expect("create_surface failed");
-            state.gpu.add_surface(*id, surface, 1.0, width, height);
-            state.gpu.render_bar(*id);
+            state.gpu.add_bar(monitor.bar, surface, 1.0, width, height);
+            state.gpu.render_bar(monitor.bar);
           }
 
           // TODO: Request a new frame with this:
@@ -342,15 +356,15 @@ impl<A: cb_common::App> Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, Wi
       wp_fractional_scale_v1::Event::PreferredScale { scale } => {
         let scale = scale as f64 / 120.0;
 
-        let Some(monitor) = state.monitors.get_mut(id) else { return };
-        let Some(viewport) = monitor.viewport.as_ref() else { return };
+        let Some(window) = state.windows.get_mut(id) else { return };
+        let Some(viewport) = window.viewport.as_ref() else { return };
 
         let bar = state.gpu.bar_mut(*id).unwrap();
         if bar.scale != scale {
           bar.scale = scale;
-          state.gpu.set_size(*id, scale, monitor.width, monitor.height);
+          state.gpu.set_size(*id, scale, window.width, window.height);
 
-          viewport.set_destination(monitor.width as i32, monitor.height as i32);
+          viewport.set_destination(window.width as i32, window.height as i32);
           state.gpu.render_bar(*id);
         }
 
@@ -420,13 +434,20 @@ impl<A: cb_common::App> AppData<A> {
   fn pointer_bar(&mut self) -> Option<WindowId> {
     let surface = self.pointer_surface.as_ref()?;
 
-    for (id, m) in &self.monitors {
+    for (id, m) in &self.windows {
       if m.surface.as_ref().is_some_and(|m| surface == m) {
         return Some(*id);
       }
     }
 
     None
+  }
+
+  fn create_window(&mut self) -> WindowId {
+    let id = self.next_window_id;
+    self.next_window_id = WindowId::new(id.as_u32() + 1);
+    self.windows.insert(id, Window { surface: None, viewport: None, width: 0, height: 0 });
+    id
   }
 }
 
@@ -441,18 +462,11 @@ impl<A: cb_common::App + 'static> Dispatch<wl_registry::WlRegistry, ()> for AppD
   ) {
     if let wl_registry::Event::Global { name, interface, version } = event {
       if interface == wl_output::WlOutput::interface().name {
-        let id = WindowId::new(name);
+        let bar = state.create_window();
 
         state.monitors.insert(
-          id,
-          Monitor {
-            output:        registry.bind(name, version, qh, ()),
-            surface:       None,
-            viewport:      None,
-            layer_surface: None,
-            width:         0,
-            height:        0,
-          },
+          MonitorId(name),
+          Monitor { output: registry.bind(name, version, qh, ()), bar, layer_surface: None },
         );
       } else if interface == wl_compositor::WlCompositor::interface().name {
         state.compositor = Some(registry.bind(name, version, qh, ()));
@@ -486,6 +500,8 @@ pub fn setup<A: cb_common::App + 'static>(config: A::Config) {
   let mut app = AppData {
     gpu:              Gpu::<A>::new(config),
     monitors:         HashMap::new(),
+    windows:          HashMap::new(),
+    next_window_id:   WindowId::new(0),
     compositor:       None,
     shell:            None,
     seat:             None,
