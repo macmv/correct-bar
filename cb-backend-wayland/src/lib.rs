@@ -2,7 +2,7 @@ use std::{collections::HashMap, os::fd::AsRawFd, ptr::NonNull};
 
 use cb_common::{Gpu, WindowId};
 use wayland_client::{
-  Connection, Dispatch, Proxy, QueueHandle,
+  Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
   protocol::{
     wl_callback, wl_compositor, wl_display, wl_output, wl_pointer, wl_registry, wl_seat,
     wl_shm_pool, wl_surface,
@@ -110,51 +110,6 @@ impl<A: cb_common::App + 'static> AppData<A> {
   }
 }
 
-impl<A> Dispatch<wl_output::WlOutput, ()> for AppData<A> {
-  fn event(
-    state: &mut Self,
-    output: &wl_output::WlOutput,
-    event: wl_output::Event,
-    _: &(),
-    _: &Connection,
-    _: &QueueHandle<Self>,
-  ) {
-    let _monitor = state.monitors.values_mut().find(|m| &m.output == output).unwrap();
-    match event {
-      wl_output::Event::Done => {
-        println!("monitors: {:?}", state.monitors);
-      }
-      _ => {}
-    }
-  }
-}
-
-impl<A> Dispatch<wl_shm_pool::WlShmPool, ()> for AppData<A> {
-  fn event(
-    _state: &mut Self,
-    _output: &wl_shm_pool::WlShmPool,
-    event: wl_shm_pool::Event,
-    _: &(),
-    _: &Connection,
-    _: &QueueHandle<Self>,
-  ) {
-    println!("shm pool event: {:?}", event);
-  }
-}
-
-impl<A> Dispatch<wl_compositor::WlCompositor, ()> for AppData<A> {
-  fn event(
-    _state: &mut Self,
-    _output: &wl_compositor::WlCompositor,
-    event: wl_compositor::Event,
-    _: &(),
-    _: &Connection,
-    _: &QueueHandle<Self>,
-  ) {
-    println!("compositor event: {:?}", event);
-  }
-}
-
 impl<A: cb_common::App> Dispatch<wl_surface::WlSurface, WindowId> for AppData<A> {
   fn event(
     state: &mut Self,
@@ -187,58 +142,6 @@ impl<A: cb_common::App> Dispatch<wl_surface::WlSurface, WindowId> for AppData<A>
         // println!("surface event: {:?}", event);
       }
     }
-  }
-}
-
-impl<A> Dispatch<xdg_wm_base::XdgWmBase, ()> for AppData<A> {
-  fn event(
-    _state: &mut Self,
-    _surface: &xdg_wm_base::XdgWmBase,
-    event: xdg_wm_base::Event,
-    _: &(),
-    _: &Connection,
-    _: &QueueHandle<Self>,
-  ) {
-    println!("wm_base event: {:?}", event);
-  }
-}
-
-impl<A> Dispatch<xdg_surface::XdgSurface, ()> for AppData<A> {
-  fn event(
-    _state: &mut Self,
-    _surface: &xdg_surface::XdgSurface,
-    event: xdg_surface::Event,
-    _: &(),
-    _: &Connection,
-    _: &QueueHandle<Self>,
-  ) {
-    println!("xdg_surface event: {:?}", event);
-  }
-}
-
-impl<A> Dispatch<xdg_toplevel::XdgToplevel, ()> for AppData<A> {
-  fn event(
-    _state: &mut Self,
-    _surface: &xdg_toplevel::XdgToplevel,
-    event: xdg_toplevel::Event,
-    _: &(),
-    _: &Connection,
-    _: &QueueHandle<Self>,
-  ) {
-    println!("xdg_toplevel event: {:?}", event);
-  }
-}
-
-impl<A> Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for AppData<A> {
-  fn event(
-    _state: &mut Self,
-    _shell: &zwlr_layer_shell_v1::ZwlrLayerShellV1,
-    event: zwlr_layer_shell_v1::Event,
-    _: &(),
-    _: &Connection,
-    _: &QueueHandle<Self>,
-  ) {
-    println!("layer shell event: {:?}", event);
   }
 }
 
@@ -304,43 +207,6 @@ impl<A: cb_common::App> Dispatch<wl_callback::WlCallback, WindowId> for AppData<
   }
 }
 
-impl<A> Dispatch<wl_seat::WlSeat, ()> for AppData<A> {
-  fn event(
-    _: &mut Self,
-    _: &wl_seat::WlSeat,
-    event: wl_seat::Event,
-    _: &(),
-    _: &Connection,
-    _: &QueueHandle<Self>,
-  ) {
-    println!("seat: {event:?}");
-  }
-}
-
-impl<A> Dispatch<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, ()> for AppData<A> {
-  fn event(
-    _: &mut Self,
-    _: &wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
-    _: wp_fractional_scale_manager_v1::Event,
-    _: &(),
-    _: &Connection,
-    _: &QueueHandle<Self>,
-  ) {
-  }
-}
-
-impl<A> Dispatch<wp_viewporter::WpViewporter, ()> for AppData<A> {
-  fn event(
-    _: &mut Self,
-    _: &wp_viewporter::WpViewporter,
-    _: wp_viewporter::Event,
-    _: &(),
-    _: &Connection,
-    _: &QueueHandle<Self>,
-  ) {
-  }
-}
-
 impl<A: cb_common::App> Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, WindowId>
   for AppData<A>
 {
@@ -372,18 +238,6 @@ impl<A: cb_common::App> Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, Wi
       }
       _ => {}
     }
-  }
-}
-
-impl<A: cb_common::App> Dispatch<wp_viewport::WpViewport, ()> for AppData<A> {
-  fn event(
-    _: &mut Self,
-    _: &wp_viewport::WpViewport,
-    _: wp_viewport::Event,
-    _: &(),
-    _: &Connection,
-    _: &QueueHandle<Self>,
-  ) {
   }
 }
 
@@ -429,6 +283,18 @@ impl<A: cb_common::App> Dispatch<wl_pointer::WlPointer, ()> for AppData<A> {
     }
   }
 }
+
+delegate_noop!(@<A> AppData<A>: ignore wl_output::WlOutput);
+delegate_noop!(@<A> AppData<A>: ignore wl_shm_pool::WlShmPool);
+delegate_noop!(@<A> AppData<A>: ignore wl_compositor::WlCompositor);
+delegate_noop!(@<A> AppData<A>: ignore xdg_wm_base::XdgWmBase);
+delegate_noop!(@<A> AppData<A>: ignore xdg_surface::XdgSurface);
+delegate_noop!(@<A> AppData<A>: ignore xdg_toplevel::XdgToplevel);
+delegate_noop!(@<A> AppData<A>: ignore zwlr_layer_shell_v1::ZwlrLayerShellV1);
+delegate_noop!(@<A> AppData<A>: ignore wl_seat::WlSeat);
+delegate_noop!(@<A> AppData<A>: ignore wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
+delegate_noop!(@<A> AppData<A>: ignore wp_viewporter::WpViewporter);
+delegate_noop!(@<A> AppData<A>: ignore wp_viewport::WpViewport);
 
 impl<A: cb_common::App> AppData<A> {
   fn pointer_bar(&mut self) -> Option<WindowId> {
