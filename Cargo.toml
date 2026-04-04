@@ -22,8 +22,8 @@ chrono = { version = "0.4.43", default-features = false, features = ["clock"] }
 members = ["cb-*"]
 
 [workspace.dependencies]
-kurbo = "0.12"
-parley = "0.7.0"
-peniko = "0.5"
-vello = "0.6.0"
-wgpu = "26.0.1"
+kurbo = "0.13"
+parley = "0.8"
+peniko = "0.6"
+vello = "0.8"
+wgpu = "28.0"
