@@ -293,7 +293,7 @@ impl ModuleLayout {
 impl cb_core::App for App {
   type Config = Config;
 
-  fn new(config: Config, device: &cb_core::wgpu::Device) -> Self {
+  fn new(config: Config, device: &wgpu::Device) -> Self {
     App {
       config,
       bars: HashMap::new(),
@@ -307,8 +307,8 @@ impl cb_core::App for App {
   fn create_window(
     &mut self,
     id: WindowId,
-    device: &cb_core::wgpu::Device,
-    format: cb_core::wgpu::TextureFormat,
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
     scale: f64,
     width: u32,
     height: u32,
@@ -336,9 +336,9 @@ impl cb_core::App for App {
   fn draw(
     &mut self,
     id: WindowId,
-    device: &cb_core::wgpu::Device,
-    queue: &cb_core::wgpu::Queue,
-    output: &cb_core::wgpu::Texture,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    output: &wgpu::Texture,
   ) {
     if self.bars.get(&id).unwrap().layout_dirty() {
       self.bars.get_mut(&id).unwrap().layout(&mut self.render, &self.waker);
@@ -354,7 +354,7 @@ impl cb_core::App for App {
   fn set_size(
     &mut self,
     id: WindowId,
-    device: &cb_core::wgpu::Device,
+    device: &wgpu::Device,
     factor: f64,
     width: u32,
     height: u32,

@@ -11,7 +11,6 @@ use vello::{RenderParams, Scene};
 use crate::{blitter::TextureBlitterConvert, quad::Quad};
 
 pub use cb_common::{App, Waker, WindowId};
-pub use wgpu;
 
 mod blitter;
 mod quad;

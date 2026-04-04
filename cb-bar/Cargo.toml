@@ -10,3 +10,4 @@ cb-core = { path = "../cb-core" }
 kurbo.workspace = true
 parley.workspace = true
 peniko.workspace = true
+wgpu.workspace = true
