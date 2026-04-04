@@ -19,13 +19,7 @@ log = "0.4.29"
 chrono = { version = "0.4.43", default-features = false, features = ["clock"] }
 
 [workspace]
-members = [
-  "cb-common",
-  "cb-backend-wayland",
-  "cb-core",
-  "cb-bar",
-  "cb-builtin",
-]
+members = ["cb-*"]
 
 [workspace.dependencies]
 kurbo = "0.12"
