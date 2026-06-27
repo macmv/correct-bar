@@ -225,13 +225,16 @@ impl<A: cb_common::App> Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, Wi
         let Some(window) = state.windows.get_mut(id) else { return };
         let Some(viewport) = window.viewport.as_ref() else { return };
 
-        let bar = state.gpu.bar_mut(*id).unwrap();
-        if bar.scale != scale {
+        if let Some(bar) = state.gpu.bar_mut(*id)
+          && bar.scale != scale
+        {
           bar.scale = scale;
           state.gpu.set_size(*id, scale, window.width, window.height);
 
           viewport.set_destination(window.width as i32, window.height as i32);
           state.gpu.render_bar(*id);
+        } else {
+          println!("todo: handle fractional scale before window exists");
         }
 
         println!("fractional scale: {scale}");
