@@ -73,7 +73,11 @@ impl RenderStore {
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
       label: None,
-      size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+      size: wgpu::Extent3d {
+        width:                 (width as f64 * scale) as u32,
+        height:                (height as f64 * scale) as u32,
+        depth_or_array_layers: 1,
+      },
       mip_level_count: 1,
       sample_count: 1,
       dimension: wgpu::TextureDimension::D2,

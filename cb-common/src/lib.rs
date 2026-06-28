@@ -85,8 +85,6 @@ pub struct WindowId(u32);
 pub struct Window {
   surface:        wgpu::Surface<'static>,
   surface_config: wgpu::SurfaceConfiguration,
-
-  pub scale: f64,
 }
 
 impl WindowId {
@@ -134,23 +132,26 @@ impl<A: App> Gpu<A> {
       .expect("sRGB surface not supported");
 
     let config = wgpu::SurfaceConfiguration {
-      usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-      format: surface_format,
-      width,
-      height,
-      present_mode: wgpu::PresentMode::AutoVsync,
-      alpha_mode: if surface_caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::PreMultiplied) {
+      usage:                         wgpu::TextureUsages::RENDER_ATTACHMENT,
+      format:                        surface_format,
+      width:                         (width as f64 * scale) as u32,
+      height:                        (height as f64 * scale) as u32,
+      present_mode:                  wgpu::PresentMode::AutoVsync,
+      alpha_mode:                    if surface_caps
+        .alpha_modes
+        .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
+      {
         wgpu::CompositeAlphaMode::PreMultiplied
       } else {
         wgpu::CompositeAlphaMode::Opaque
       },
-      view_formats: vec![],
+      view_formats:                  vec![],
       desired_maximum_frame_latency: 2,
     };
 
     surface.configure(&self.device, &config);
 
-    self.windows.insert(id, Window { surface, surface_config: config, scale });
+    self.windows.insert(id, Window { surface, surface_config: config });
     self.app.create_bar(id, &self.device, surface_format, scale, width, height);
   }
 
@@ -178,10 +179,12 @@ impl<A: App> Gpu<A> {
   }
 
   pub fn render_bar(&mut self, id: WindowId) {
-    let output = self.windows.get(&id).unwrap().surface.get_current_texture().unwrap();
+    if let Some(window) = self.windows.get(&id) {
+      let output = window.surface.get_current_texture().unwrap();
 
-    self.app.draw(id, &self.device, &self.queue, &output.texture);
-    output.present();
+      self.app.draw(id, &self.device, &self.queue, &output.texture);
+      output.present();
+    }
   }
 
   pub fn set_size(&mut self, id: WindowId, scale: f64, width: u32, height: u32) {

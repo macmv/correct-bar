@@ -57,6 +57,7 @@ struct Window {
   // Logical size.
   width:  u32,
   height: u32,
+  scale:  f64,
 }
 
 impl<A: cb_common::App + 'static> AppData<A> {
@@ -128,10 +129,11 @@ impl<A: cb_common::App> Dispatch<wl_surface::WlSurface, WindowId> for AppData<A>
       wl_surface::Event::PreferredBufferScale { factor } => {
         let Some(window) = state.windows.get_mut(id) else { return };
 
-        let bar = state.gpu.bar_mut(*id).unwrap();
-        if bar.scale != factor as f64 {
-          bar.scale = factor as f64;
+        if window.scale != factor as f64 {
+          window.scale = factor as f64;
           state.gpu.set_size(*id, factor as f64, window.width, window.height);
+
+          // NB: Do we need to edit the viewport here?
 
           surface.set_buffer_scale(factor);
           surface.commit();
@@ -164,6 +166,10 @@ impl<A: cb_common::App> Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, Moni
           window.width = width;
           window.height = height;
 
+          if let Some(viewport) = window.viewport.as_ref() {
+            viewport.set_destination(window.width as i32, window.height as i32);
+          };
+
           unsafe {
             let raw_display = RawDisplayHandle::Wayland(WaylandDisplayHandle::new(
               NonNull::new_unchecked(state.display.as_mut().unwrap().id().as_ptr() as *mut _),
@@ -180,7 +186,7 @@ impl<A: cb_common::App> Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, Moni
                 raw_window_handle:  raw_window,
               })
               .expect("create_surface failed");
-            state.gpu.add_bar(monitor.bar, surface, 1.0, width, height);
+            state.gpu.add_bar(monitor.bar, surface, window.scale, width, height);
             state.gpu.render_bar(monitor.bar);
           }
 
@@ -225,16 +231,15 @@ impl<A: cb_common::App> Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, Wi
         let Some(window) = state.windows.get_mut(id) else { return };
         let Some(viewport) = window.viewport.as_ref() else { return };
 
-        if let Some(bar) = state.gpu.bar_mut(*id)
-          && bar.scale != scale
-        {
-          bar.scale = scale;
-          state.gpu.set_size(*id, scale, window.width, window.height);
+        if window.scale != scale {
+          window.scale = scale;
 
-          viewport.set_destination(window.width as i32, window.height as i32);
-          state.gpu.render_bar(*id);
-        } else {
-          println!("todo: handle fractional scale before window exists");
+          if window.width > 0 && window.height > 0 {
+            state.gpu.set_size(*id, scale, window.width, window.height);
+
+            viewport.set_destination(window.width as i32, window.height as i32);
+            state.gpu.render_bar(*id);
+          }
         }
 
         println!("fractional scale: {scale}");
@@ -315,7 +320,9 @@ impl<A: cb_common::App> AppData<A> {
   fn create_window(&mut self) -> WindowId {
     let id = self.next_window_id;
     self.next_window_id = WindowId::new(id.as_u32() + 1);
-    self.windows.insert(id, Window { surface: None, viewport: None, width: 0, height: 0 });
+    self
+      .windows
+      .insert(id, Window { surface: None, viewport: None, width: 0, height: 0, scale: 1.0 });
     id
   }
 }
