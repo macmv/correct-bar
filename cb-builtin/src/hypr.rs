@@ -352,7 +352,7 @@ impl Module for HyprModule {
   fn on_click(&mut self, cursor: Point) {
     for workspace in &self.workspaces {
       if workspace.text.bounds().inflate(5.0, 0.0).contains(cursor) {
-        Connection::from_env().dispatch(&format!("workspace {}", workspace.id));
+        Connection::from_env().dispatch(&format!("hl.dsp.focus({{ workspace = {} }})", workspace.id));
         STATE.lock().focus_workspace(workspace.id);
       }
     }
