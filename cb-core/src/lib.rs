@@ -234,7 +234,16 @@ impl Render<'_> {
   }
 
   pub fn stroke(&mut self, shape: &impl kurbo::Shape, brush: impl Into<Brush>) {
-    self.scene.stroke(&Stroke::new(2.0), self.transform(), &brush.into().encode(), None, &shape);
+    self.stroke_with_width(shape, brush, 2.0);
+  }
+
+  pub fn stroke_with_width(
+    &mut self,
+    shape: &impl kurbo::Shape,
+    brush: impl Into<Brush>,
+    width: f64,
+  ) {
+    self.scene.stroke(&Stroke::new(width), self.transform(), &brush.into().encode(), None, &shape);
   }
 
   pub fn fill(&mut self, shape: &impl kurbo::Shape, brush: impl Into<Brush>) {
