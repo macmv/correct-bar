@@ -10,7 +10,7 @@ use vello::{RenderParams, Scene};
 
 use crate::{blitter::TextureBlitterConvert, quad::Quad};
 
-pub use cb_common::{App, Waker, WindowId};
+pub use cb_common::{App, Waker, WindowId, WindowKind};
 
 mod blitter;
 mod quad;
@@ -27,7 +27,7 @@ pub struct RenderStore {
 
   render: vello::Renderer,
 
-  bars: HashMap<WindowId, Bar>,
+  windows: HashMap<WindowId, Bar>,
 }
 
 struct Bar {
@@ -54,10 +54,10 @@ pub struct Render<'a> {
 impl RenderStore {
   pub fn new(device: &wgpu::Device) -> Self {
     RenderStore {
-      font:   FontContext::new(),
-      layout: LayoutContext::new(),
-      render: vello::Renderer::new(device, Default::default()).unwrap(),
-      bars:   HashMap::new(),
+      font:    FontContext::new(),
+      layout:  LayoutContext::new(),
+      render:  vello::Renderer::new(device, Default::default()).unwrap(),
+      windows: HashMap::new(),
     }
   }
 
@@ -89,11 +89,11 @@ impl RenderStore {
 
     let blitter = TextureBlitterConvert::new(&device, surface_format);
 
-    self.bars.insert(id, Bar { scale, texture, texture_view, blitter, cursor: None });
+    self.windows.insert(id, Bar { scale, texture, texture_view, blitter, cursor: None });
   }
 
   pub fn for_bar(&mut self, id: WindowId) -> Option<Render<'_>> {
-    if let Some(bar) = self.bars.get(&id) {
+    if let Some(bar) = self.windows.get(&id) {
       Some(Render {
         bar:        id,
         frame_time: std::time::Instant::now(),
@@ -109,7 +109,7 @@ impl RenderStore {
   }
 
   pub fn move_mouse(&mut self, id: WindowId, pos: Option<(f64, f64)>) {
-    self.bars.get_mut(&id).unwrap().cursor = pos.map(|(x, y)| Point::new(x as f64, y as f64));
+    self.windows.get_mut(&id).unwrap().cursor = pos.map(|(x, y)| Point::new(x as f64, y as f64));
   }
 
   pub fn set_size(
@@ -120,7 +120,7 @@ impl RenderStore {
     width: u32,
     height: u32,
   ) {
-    let bar = self.bars.get_mut(&id).unwrap();
+    let bar = self.windows.get_mut(&id).unwrap();
     bar.scale = scale;
 
     bar.texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -344,7 +344,7 @@ impl Render<'_> {
   }
 
   pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, surface: &wgpu::Texture) {
-    let bar = &self.store.bars[&self.bar];
+    let bar = &self.store.windows[&self.bar];
 
     self
       .store

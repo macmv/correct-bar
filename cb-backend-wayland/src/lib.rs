@@ -1,6 +1,6 @@
 use std::{collections::HashMap, os::fd::AsRawFd, ptr::NonNull};
 
-use cb_common::{Gpu, WindowId};
+use cb_common::{Gpu, WindowId, WindowKind};
 use wayland_client::{
   Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
   protocol::{
@@ -27,8 +27,6 @@ struct AppData<A> {
   display:  Option<wl_display::WlDisplay>,
   monitors: HashMap<MonitorId, Monitor>,
   windows:  HashMap<WindowId, Window>,
-
-  next_window_id: WindowId,
 
   compositor:       Option<wl_compositor::WlCompositor>,
   seat:             Option<wl_seat::WlSeat>,
@@ -317,8 +315,7 @@ impl<A: cb_common::App> AppData<A> {
   }
 
   fn create_window(&mut self, role: Role) -> WindowId {
-    let id = self.next_window_id;
-    self.next_window_id = WindowId::new(id.as_u32() + 1);
+    let id = WindowId::next();
     self
       .windows
       .insert(id, Window { role, surface: None, viewport: None, width: 0, height: 0, scale: 1.0 });
@@ -349,6 +346,10 @@ impl<A: cb_common::App> AppData<A> {
           NonNull::new_unchecked(window.surface.as_ref().unwrap().id().as_ptr() as *mut _),
         ));
 
+        let kind = match window.role {
+          Role::Layer { .. } => WindowKind::Bar,
+        };
+
         let surface = self
           .gpu
           .instance()
@@ -357,7 +358,7 @@ impl<A: cb_common::App> AppData<A> {
             raw_window_handle:  raw_window,
           })
           .expect("create_surface failed");
-        self.gpu.add_bar(id, surface, window.scale, width, height);
+        self.gpu.add_window(id, kind, surface, window.scale, width, height);
       }
     }
 
@@ -417,7 +418,6 @@ pub fn setup<A: cb_common::App + 'static>(config: A::Config) {
     gpu:              Gpu::<A>::new(config),
     monitors:         HashMap::new(),
     windows:          HashMap::new(),
-    next_window_id:   WindowId::new(0),
     compositor:       None,
     shell:            None,
     wm_base:          None,

@@ -1,7 +1,10 @@
 use std::{
   collections::HashMap,
   os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
-  sync::Arc,
+  sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering},
+  },
 };
 
 pub struct Gpu<A> {
@@ -57,9 +60,10 @@ pub trait App {
 
   fn new(config: Self::Config, device: &wgpu::Device) -> Self;
   fn waker(&self) -> Option<Arc<Waker>>;
-  fn create_bar(
+  fn create_window(
     &mut self,
     id: WindowId,
+    kind: WindowKind,
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     scale: f64,
@@ -82,6 +86,15 @@ pub trait App {
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub struct WindowId(u32);
 
+/// What a window is used for. The backend maps this to a shell role.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum WindowKind {
+  Bar,
+  Popup { parent: WindowId },
+}
+
+static NEXT_WINDOW_ID: AtomicU32 = AtomicU32::new(0);
+
 pub struct Window {
   surface:        wgpu::Surface<'static>,
   surface_config: wgpu::SurfaceConfiguration,
@@ -89,6 +102,10 @@ pub struct Window {
 
 impl WindowId {
   pub fn new(id: u32) -> Self { WindowId(id) }
+
+  /// Allocates a fresh id. Ids are unique across the whole process, so the app
+  /// and the backend can both allocate them.
+  pub fn next() -> Self { WindowId(NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed)) }
   pub fn as_u32(&self) -> u32 { self.0 }
 }
 
@@ -115,9 +132,10 @@ impl<A: App> Gpu<A> {
   pub fn bar(&self, id: WindowId) -> Option<&Window> { self.windows.get(&id) }
   pub fn bar_mut(&mut self, id: WindowId) -> Option<&mut Window> { self.windows.get_mut(&id) }
 
-  pub fn add_bar(
+  pub fn add_window(
     &mut self,
     id: WindowId,
+    kind: WindowKind,
     surface: wgpu::Surface<'static>,
     scale: f64,
     width: u32,
@@ -152,7 +170,7 @@ impl<A: App> Gpu<A> {
     surface.configure(&self.device, &config);
 
     self.windows.insert(id, Window { surface, surface_config: config });
-    self.app.create_bar(id, &self.device, surface_format, scale, width, height);
+    self.app.create_window(id, kind, &self.device, surface_format, scale, width, height);
   }
 
   pub fn move_mouse(&mut self, id: WindowId, pos: Option<(f64, f64)>) {

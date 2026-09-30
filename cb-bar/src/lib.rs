@@ -7,7 +7,7 @@ use std::{
   },
 };
 
-use cb_core::{Render, RenderStore, Waker, WindowId};
+use cb_core::{Render, RenderStore, Waker, WindowId, WindowKind};
 use kurbo::{Point, Rect, Size};
 
 mod animation;
@@ -308,15 +308,18 @@ impl cb_core::App for App {
 
   fn waker(&self) -> Option<Arc<Waker>> { Some(self.waker.clone()) }
 
-  fn create_bar(
+  fn create_window(
     &mut self,
     id: WindowId,
+    kind: WindowKind,
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     scale: f64,
     width: u32,
     height: u32,
   ) {
+    let WindowKind::Bar = kind else { todo!("popup windows") };
+
     let mut layout = (self.config.make_bar)()
       .into_layout(Size::new(f64::from(width), f64::from(height)), f64::from(scale));
     layout.layout(&mut self.render, &self.waker);
