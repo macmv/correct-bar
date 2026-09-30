@@ -33,6 +33,7 @@ struct AppData<A> {
   compositor:       Option<wl_compositor::WlCompositor>,
   seat:             Option<wl_seat::WlSeat>,
   shell:            Option<zwlr_layer_shell_v1::ZwlrLayerShellV1>,
+  wm_base:          Option<xdg_wm_base::XdgWmBase>,
   viewporter:       Option<wp_viewporter::WpViewporter>,
   fractional_scale: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
 
@@ -295,7 +296,6 @@ impl<A: cb_common::App> Dispatch<wl_pointer::WlPointer, ()> for AppData<A> {
 delegate_noop!(@<A> AppData<A>: ignore wl_output::WlOutput);
 delegate_noop!(@<A> AppData<A>: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(@<A> AppData<A>: ignore wl_compositor::WlCompositor);
-delegate_noop!(@<A> AppData<A>: ignore xdg_wm_base::XdgWmBase);
 delegate_noop!(@<A> AppData<A>: ignore xdg_surface::XdgSurface);
 delegate_noop!(@<A> AppData<A>: ignore xdg_toplevel::XdgToplevel);
 delegate_noop!(@<A> AppData<A>: ignore zwlr_layer_shell_v1::ZwlrLayerShellV1);
@@ -303,6 +303,21 @@ delegate_noop!(@<A> AppData<A>: ignore wl_seat::WlSeat);
 delegate_noop!(@<A> AppData<A>: ignore wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
 delegate_noop!(@<A> AppData<A>: ignore wp_viewporter::WpViewporter);
 delegate_noop!(@<A> AppData<A>: ignore wp_viewport::WpViewport);
+
+impl<A: cb_common::App> Dispatch<xdg_wm_base::XdgWmBase, ()> for AppData<A> {
+  fn event(
+    _: &mut Self,
+    wm_base: &xdg_wm_base::XdgWmBase,
+    event: xdg_wm_base::Event,
+    _: &(),
+    _: &Connection,
+    _: &QueueHandle<Self>,
+  ) {
+    if let xdg_wm_base::Event::Ping { serial } = event {
+      wm_base.pong(serial);
+    }
+  }
+}
 
 impl<A: cb_common::App> AppData<A> {
   fn pointer_bar(&mut self) -> Option<WindowId> {
@@ -351,6 +366,8 @@ impl<A: cb_common::App + 'static> Dispatch<wl_registry::WlRegistry, ()> for AppD
         state.seat.as_ref().unwrap().get_pointer(qh, ());
       } else if interface == zwlr_layer_shell_v1::ZwlrLayerShellV1::interface().name {
         state.shell = Some(registry.bind(name, version, qh, ()));
+      } else if interface == xdg_wm_base::XdgWmBase::interface().name {
+        state.wm_base = Some(registry.bind(name, version.min(6), qh, ()));
       } else if interface == wp_viewporter::WpViewporter::interface().name {
         state.viewporter = Some(registry.bind(name, version, qh, ()));
       } else if interface
@@ -380,6 +397,7 @@ pub fn setup<A: cb_common::App + 'static>(config: A::Config) {
     next_window_id:   WindowId::new(0),
     compositor:       None,
     shell:            None,
+    wm_base:          None,
     seat:             None,
     viewporter:       None,
     fractional_scale: None,
