@@ -47,11 +47,21 @@ pub struct MonitorId(u32);
 struct Monitor {
   output: wl_output::WlOutput,
 
-  bar:           WindowId,
-  layer_surface: Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1>,
+  bar: WindowId,
+}
+
+/// What a window is being used for. This decides which shell objects back the
+/// `wl_surface`.
+enum Role {
+  Layer {
+    monitor:       MonitorId,
+    // Created once the layer shell is available.
+    layer_surface: Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1>,
+  },
 }
 
 struct Window {
+  role:     Role,
   surface:  Option<wl_surface::WlSurface>,
   viewport: Option<wp_viewport::WpViewport>,
 
@@ -79,12 +89,14 @@ impl<A: cb_common::App + 'static> AppData<A> {
         }
       }
 
-      for (id, monitor) in &mut self.monitors {
-        if monitor.layer_surface.is_none() {
-          let window = self.windows.get(&monitor.bar).unwrap();
+      for (id, window) in &mut self.windows {
+        let Role::Layer { monitor, layer_surface } = &mut window.role;
+
+        if layer_surface.is_none() {
+          let monitor = self.monitors.get(monitor).unwrap();
           let surface = window.surface.as_ref().unwrap();
 
-          let layer_surface = shell.get_layer_surface(
+          let new_layer_surface = shell.get_layer_surface(
             surface,
             Some(&monitor.output),
             zwlr_layer_shell_v1::Layer::Background,
@@ -93,19 +105,19 @@ impl<A: cb_common::App + 'static> AppData<A> {
             *id,
           );
 
-          layer_surface.set_size(0, 40);
-          layer_surface.set_anchor(
+          new_layer_surface.set_size(0, 40);
+          new_layer_surface.set_anchor(
             zwlr_layer_surface_v1::Anchor::Top
               | zwlr_layer_surface_v1::Anchor::Left
               | zwlr_layer_surface_v1::Anchor::Right,
           );
-          layer_surface.set_margin(0, 0, 0, 0);
-          layer_surface.set_exclusive_edge(zwlr_layer_surface_v1::Anchor::Top);
-          layer_surface.set_exclusive_zone(30);
+          new_layer_surface.set_margin(0, 0, 0, 0);
+          new_layer_surface.set_exclusive_edge(zwlr_layer_surface_v1::Anchor::Top);
+          new_layer_surface.set_exclusive_zone(30);
 
           surface.commit();
 
-          monitor.layer_surface = Some(layer_surface);
+          *layer_surface = Some(new_layer_surface);
         }
       }
     }
@@ -148,52 +160,24 @@ impl<A: cb_common::App> Dispatch<wl_surface::WlSurface, WindowId> for AppData<A>
   }
 }
 
-impl<A: cb_common::App> Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, MonitorId>
+impl<A: cb_common::App> Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, WindowId>
   for AppData<A>
 {
   fn event(
     state: &mut Self,
-    _shell: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+    layer_surface: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
     event: zwlr_layer_surface_v1::Event,
-    id: &MonitorId,
+    id: &WindowId,
     _: &Connection,
     _: &QueueHandle<Self>,
   ) {
     match event {
       zwlr_layer_surface_v1::Event::Configure { serial, width, height } => {
-        if let Some(monitor) = state.monitors.get_mut(id) {
-          monitor.layer_surface.as_ref().unwrap().ack_configure(serial);
-          let window = state.windows.get_mut(&monitor.bar).unwrap();
-          window.width = width;
-          window.height = height;
+        layer_surface.ack_configure(serial);
+        state.configure_window(*id, width, height);
 
-          if let Some(viewport) = window.viewport.as_ref() {
-            viewport.set_destination(window.width as i32, window.height as i32);
-          };
-
-          unsafe {
-            let raw_display = RawDisplayHandle::Wayland(WaylandDisplayHandle::new(
-              NonNull::new_unchecked(state.display.as_mut().unwrap().id().as_ptr() as *mut _),
-            ));
-            let raw_window = RawWindowHandle::Wayland(WaylandWindowHandle::new(
-              NonNull::new_unchecked(window.surface.as_mut().unwrap().id().as_ptr() as *mut _),
-            ));
-
-            let surface = state
-              .gpu
-              .instance()
-              .create_surface_unsafe(SurfaceTargetUnsafe::RawHandle {
-                raw_display_handle: raw_display,
-                raw_window_handle:  raw_window,
-              })
-              .expect("create_surface failed");
-            state.gpu.add_bar(monitor.bar, surface, window.scale, width, height);
-            state.gpu.render_bar(monitor.bar);
-          }
-
-          // TODO: Request a new frame with this:
-          // monitor.surface.as_ref().unwrap().frame(qh, *id);
-        }
+        // TODO: Request a new frame with this:
+        // window.surface.as_ref().unwrap().frame(qh, *id);
       }
       _ => {}
     }
@@ -332,13 +316,52 @@ impl<A: cb_common::App> AppData<A> {
     None
   }
 
-  fn create_window(&mut self) -> WindowId {
+  fn create_window(&mut self, role: Role) -> WindowId {
     let id = self.next_window_id;
     self.next_window_id = WindowId::new(id.as_u32() + 1);
     self
       .windows
-      .insert(id, Window { surface: None, viewport: None, width: 0, height: 0, scale: 1.0 });
+      .insert(id, Window { role, surface: None, viewport: None, width: 0, height: 0, scale: 1.0 });
     id
+  }
+
+  /// Applies a new logical size to a window, creating its wgpu surface on the
+  /// first call. This is shared by every role, once the role's shell object has
+  /// acked the configure.
+  fn configure_window(&mut self, id: WindowId, width: u32, height: u32) {
+    let Some(window) = self.windows.get_mut(&id) else { return };
+
+    window.width = width;
+    window.height = height;
+
+    if let Some(viewport) = window.viewport.as_ref() {
+      viewport.set_destination(width as i32, height as i32);
+    }
+
+    if self.gpu.bar(id).is_some() {
+      self.gpu.set_size(id, window.scale, width, height);
+    } else {
+      unsafe {
+        let raw_display = RawDisplayHandle::Wayland(WaylandDisplayHandle::new(
+          NonNull::new_unchecked(self.display.as_ref().unwrap().id().as_ptr() as *mut _),
+        ));
+        let raw_window = RawWindowHandle::Wayland(WaylandWindowHandle::new(
+          NonNull::new_unchecked(window.surface.as_ref().unwrap().id().as_ptr() as *mut _),
+        ));
+
+        let surface = self
+          .gpu
+          .instance()
+          .create_surface_unsafe(SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: raw_display,
+            raw_window_handle:  raw_window,
+          })
+          .expect("create_surface failed");
+        self.gpu.add_bar(id, surface, window.scale, width, height);
+      }
+    }
+
+    self.gpu.render_bar(id);
   }
 }
 
@@ -353,12 +376,12 @@ impl<A: cb_common::App + 'static> Dispatch<wl_registry::WlRegistry, ()> for AppD
   ) {
     if let wl_registry::Event::Global { name, interface, version } = event {
       if interface == wl_output::WlOutput::interface().name {
-        let bar = state.create_window();
+        let monitor = MonitorId(name);
+        let bar = state.create_window(Role::Layer { monitor, layer_surface: None });
 
-        state.monitors.insert(
-          MonitorId(name),
-          Monitor { output: registry.bind(name, version, qh, ()), bar, layer_surface: None },
-        );
+        state
+          .monitors
+          .insert(monitor, Monitor { output: registry.bind(name, version, qh, ()), bar });
       } else if interface == wl_compositor::WlCompositor::interface().name {
         state.compositor = Some(registry.bind(name, version, qh, ()));
       } else if interface == wl_seat::WlSeat::interface().name {
