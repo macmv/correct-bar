@@ -20,9 +20,10 @@ serde = { version = "1.0.228", features = ["derive"], optional = true }
 dbus = { version = "0.9.10", optional = true }
 
 [features]
-default = ["clock", "proc", "hwmon", "hypr", "pulse", "nm", "mpris", "bluetooth"]
+default = ["clock", "cpufreq", "proc", "hwmon", "hypr", "pulse", "nm", "mpris", "bluetooth"]
 bluetooth = ["dep:dbus"]
 clock = ["dep:chrono"]
+cpufreq = []
 proc = []
 hwmon = []
 hypr = ["dep:serde", "dep:serde_json"]
