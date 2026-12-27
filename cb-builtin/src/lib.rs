@@ -13,6 +13,7 @@ macro_rules! feature_mod {
   };
 }
 
+feature_mod!(battery, "battery");
 feature_mod!(bluetooth, "bluetooth");
 feature_mod!(clock, "clock");
 feature_mod!(cpufreq, "cpufreq");

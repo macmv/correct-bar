@@ -25,6 +25,9 @@ impl TextLayout {
 }
 
 impl Layout<'_> {
+  /// The width taken up by everything laid out so far.
+  pub fn width(&self) -> f64 { self.bounds.width() }
+
   pub fn pad(&mut self, gap: f64) { self.bounds.x1 += gap; }
 
   pub fn layout_text<'a>(&mut self, text: impl Into<Text<'a>>, color: Color) -> TextLayout {

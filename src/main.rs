@@ -45,6 +45,7 @@ fn main() {
         cb_builtin::CpuFreq { primary: oklch(0.85, 0.17, 100.0), secondary: GRAY }.into(),
         cb_builtin::Cpu { primary: oklch(0.7, 0.17, 20.0), secondary: GRAY }.into(),
         cb_builtin::Mem { primary: oklch(0.7, 0.19, 140.0), secondary: GRAY }.into(),
+        cb_builtin::Battery { primary: oklch(0.75, 0.15, 180.0), secondary: GRAY }.into(),
         cb_builtin::Clock { primary: Color::WHITE, secondary: GRAY }.into(),
       ],
     },
